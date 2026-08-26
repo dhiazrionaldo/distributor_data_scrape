@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useZones, useZonasiState } from '@/lib/zonasi/client/useZones'
+import type { ZonesPayload } from '@/lib/zonasi/query/zones'
 import { ZonaMap } from './ZonaMap'
 import { FilterRail } from './FilterRail'
 import { DetailPanel } from './DetailPanel'
@@ -30,14 +31,13 @@ function relativeTime(iso: string | null): string {
   return `${nf.format(Math.round(hours / 24))} hari lalu`
 }
 
-function ZonasiScreenInner() {
-  const { data, loading, error, refresh } = useZones()
+function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
+  const { data, loading, error, refresh } = useZones(initialData)
   const { filters, selection, patch } = useZonasiState()
   const [mode, setMode] = useState<MapMode>('zona')
   const [reviewOpen, setReviewOpen] = useState(false)
 
   const visibleMarkers = useMemo(() => {
-    if (!data) return []
     const q = filters.query.trim().toLowerCase()
     return data.markers.filter((m) => {
       if (m.kind === 'customer' && !filters.customer) return false
@@ -51,7 +51,7 @@ function ZonasiScreenInner() {
   const selectedMarker = useMemo(
     () =>
       selection?.kind === 'marker'
-        ? data?.markers.find((m) => m.id === selection.id) ?? null
+        ? data.markers.find((m) => m.id === selection.id) ?? null
         : null,
     [data, selection],
   )
@@ -59,7 +59,7 @@ function ZonasiScreenInner() {
   const selectedProvince = useMemo(
     () =>
       selection?.kind === 'province'
-        ? data?.provinces.find((p) => p.code === selection.id) ?? null
+        ? data.provinces.find((p) => p.code === selection.id) ?? null
         : null,
     [data, selection],
   )
@@ -73,7 +73,7 @@ function ZonasiScreenInner() {
   )
 
   const reviewItems = useMemo(
-    () => data?.markers.filter((m) => m.needsReview) ?? [],
+    () => data.markers.filter((m) => m.needsReview),
     [data],
   )
 
@@ -130,8 +130,8 @@ function ZonasiScreenInner() {
           <span className="font-mono text-[11px] text-muted-foreground">
             {loading
               ? 'memuat…'
-              : `${nf.format(data?.markers.length ?? 0)} lokasi · ${relativeTime(
-                  data?.lastRun?.finishedAt ?? null,
+              : `${nf.format(data.markers.length)} lokasi · ${relativeTime(
+                  data.lastRun?.finishedAt ?? null,
                 )}`}
           </span>
           <button
@@ -146,73 +146,69 @@ function ZonasiScreenInner() {
 
       <div className="grid min-h-0 grid-cols-[260px_minmax(480px,1fr)_340px]">
         <aside className="min-h-0 overflow-y-auto border-r border-border bg-sidebar p-4">
-          {data && (
-            <FilterRail
-              data={data}
-              filters={filters}
-              reviewOpen={reviewOpen}
-              onToggle={(key, on) => patch({ [key]: on ? null : '0' })}
-              onProvince={(code) =>
-                patch({ prov: code, sel: code ? `province:${code}` : null })
-              }
-              onOpenReview={() => setReviewOpen((v) => !v)}
-            />
-          )}
+          <FilterRail
+            data={data}
+            filters={filters}
+            reviewOpen={reviewOpen}
+            onToggle={(key, on) => patch({ [key]: on ? null : '0' })}
+            onProvince={(code) =>
+              patch({ prov: code, sel: code ? `province:${code}` : null })
+            }
+            onOpenReview={() => setReviewOpen((v) => !v)}
+          />
         </aside>
 
         <main className="relative min-h-0 bg-background">
-          {data &&
-            (mode === 'zona' ? (
-              <ZonaMap
-                provinces={data.provinces}
-                markers={visibleMarkers}
-                selection={selection}
-                onSelect={(s) => {
-                  setReviewOpen(false)
-                  patch({
-                    sel: s ? `${s.kind}:${s.id}` : null,
-                    prov: s?.kind === 'province' ? s.id : filters.province,
-                  })
-                }}
-              />
-            ) : (
-              <PetaMap
-                markers={visibleMarkers}
-                selection={selection}
-                onSelect={(s) => {
-                  setReviewOpen(false)
-                  patch({ sel: `${s.kind}:${s.id}` })
-                }}
-              />
-            ))}
+          {mode === 'zona' ? (
+            <ZonaMap
+              provinces={data.provinces}
+              markers={visibleMarkers}
+              selection={selection}
+              onSelect={(s) => {
+                setReviewOpen(false)
+                patch({
+                  sel: s ? `${s.kind}:${s.id}` : null,
+                  prov: s?.kind === 'province' ? s.id : filters.province,
+                })
+              }}
+            />
+          ) : (
+            <PetaMap
+              markers={visibleMarkers}
+              selection={selection}
+              onSelect={(s) => {
+                setReviewOpen(false)
+                patch({ sel: `${s.kind}:${s.id}` })
+              }}
+            />
+          )}
           <MapModeToggle mode={mode} onChange={setMode} />
         </main>
 
         <aside className="min-h-0 overflow-y-auto border-l border-border bg-card p-5">
-          {data &&
-            (reviewOpen ? (
-              <ReviewQueue items={reviewItems} onDecided={() => void refresh()} />
-            ) : (
-              <DetailPanel
-                marker={selectedMarker}
-                province={selectedProvince}
-                provinceMarkers={provinceMarkers}
-                onSelectMarker={(id) => patch({ sel: `marker:${id}` })}
-              />
-            ))}
+          {reviewOpen ? (
+            <ReviewQueue items={reviewItems} onDecided={() => void refresh()} />
+          ) : (
+            <DetailPanel
+              marker={selectedMarker}
+              province={selectedProvince}
+              provinceMarkers={provinceMarkers}
+              onSelectMarker={(id) => patch({ sel: `marker:${id}` })}
+            />
+          )}
         </aside>
       </div>
     </div>
   )
 }
 
-export function ZonasiScreen() {
+export function ZonasiScreen({ initialData }: { initialData: ZonesPayload }) {
   // useSearchParams requires a Suspense boundary.
   return (
     <Suspense
       fallback={<div className="p-8 text-sm text-muted-foreground">memuat…</div>}
     >
-      <ZonasiScreenInner />
+      <ZonasiScreenInner initialData={initialData} />
     </Suspense>
   )
 }

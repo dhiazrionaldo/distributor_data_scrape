@@ -1,36 +1,65 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Peta Zonasi
 
-## Getting Started
+Peta sebaran distributor dan prosesor kaca di Indonesia, dengan pelanggan Mulia
+Glass Float (MGF) yang sudah terpetakan.
 
-First, run the development server:
+One interactive screen that plots every glass distributor and processor we can
+find nationwide, visually separating existing MGF customers from prospects — so
+you can see which zones are already covered and where the whitespace is.
+
+## Quick start
 
 ```bash
+npm install
+npm run seed     # ingest 121 pelanggan from the xlsx; no API calls, no cost
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open <http://localhost:3000>.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+To populate the map you need a Google API key and a scrape. **Scraping costs
+money and always dry-runs first** — see the runbook.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## How it works
 
-## Learn More
+```
+Excel ──▶ ingest ──┐
+                   ├──▶ SQLite (data/zonasi.db) ──▶ /api/zones ──▶ Map screen
+Places API ─▶ scrape ─▶ normalize ─▶ match ──┘
+```
 
-To learn more about Next.js, take a look at the following resources:
+- **Ingest** reads `lib/data_ref/Data Customer Lokal MGF.xlsx` (588 rows → 121
+  unique customers across 20 provinces).
+- **Scrape** sweeps 38 provinces × 6 Indonesian search terms against the Google
+  Places API, with a dry-run default, a hard request cap, and incremental
+  refresh.
+- **Match** links scraped companies to customers by name similarity, gated on
+  province, with a human review queue for borderline scores. Review decisions
+  survive re-scrapes.
+- **The screen** offers a *Zona* SVG choropleth and a *Peta* Leaflet street map
+  that share filters and selection.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Commands
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Command | Purpose |
+|---|---|
+| `npm run dev` | Development server |
+| `npm run build` | Production build |
+| `npm test` | Vitest suite |
+| `npm run seed` | Rebuild `data/zonasi.db` from the xlsx |
+| `npm run seed -- --geocode` | Also geocode customers (costs money) |
 
-## Deploy on Vercel
+## Requirements
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Node 24.16+ — the storage layer uses the built-in `node:sqlite`, so there is no
+native compile step.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [Runbook](docs/zonasi-runbook.md) | Environment, scraping, scheduling, limitations |
+| [Design spec](docs/superpowers/specs/2026-08-26-peta-zonasi-design.md) | Architecture and decisions |
+| [Implementation plan](docs/superpowers/plans/2026-08-26-peta-zonasi.md) | Task-by-task build |
+| [Brand guidelines](docs/brand-guidelines.md) | Zona Emerald palette and voice |
+| [Component specs](docs/design-specs.md) | Layout and component behaviour |

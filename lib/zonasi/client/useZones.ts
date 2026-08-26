@@ -1,13 +1,20 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import type { ZonesPayload } from '@/lib/zonasi/query/zones'
 import type { PlaceKind } from '@/lib/zonasi/types'
 
-export function useZones() {
-  const [data, setData] = useState<ZonesPayload | null>(null)
-  const [loading, setLoading] = useState(true)
+/**
+ * Holds the zone payload.
+ *
+ * Initial data is rendered on the server and passed in, so there is no fetch
+ * on mount — no loading flash, no client waterfall, and no setState inside an
+ * effect. `refresh` re-fetches on demand, which is always user-initiated.
+ */
+export function useZones(initialData: ZonesPayload) {
+  const [data, setData] = useState<ZonesPayload>(initialData)
+  const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
@@ -23,10 +30,6 @@ export function useZones() {
       setLoading(false)
     }
   }, [])
-
-  useEffect(() => {
-    void refresh()
-  }, [refresh])
 
   return { data, loading, error, refresh }
 }
