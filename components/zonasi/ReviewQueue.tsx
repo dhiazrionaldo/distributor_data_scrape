@@ -1,0 +1,80 @@
+'use client'
+
+import { useState } from 'react'
+import type { Marker } from '@/lib/zonasi/query/zones'
+
+export function ReviewQueue({
+  items, onDecided,
+}: { items: Marker[]; onDecided: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  async function decide(m: Marker, status: 'confirmed' | 'rejected') {
+    if (!m.placeId) return
+    setBusy(m.placeId)
+    setError(null)
+    try {
+      const res = await fetch('/api/match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          placeId: m.placeId,
+          customerId: m.customerId,
+          status,
+        }),
+      })
+      if (!res.ok) throw new Error(`gagal menyimpan (${res.status})`)
+      onDecided()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      <h2 className="text-base font-semibold">Perlu ditinjau</h2>
+
+      {error && (
+        <p className="text-[11px]" style={{ color: 'var(--color-error)' }}>
+          {error}
+        </p>
+      )}
+
+      {items.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Tidak ada yang perlu ditinjau.
+        </p>
+      ) : (
+        items.map((m) => (
+          <div key={m.id} className="rounded-lg border border-border bg-card p-4">
+            <div className="mb-1 text-[13px] font-medium leading-snug">{m.name}</div>
+            <div className="mb-3 font-mono text-[11px] text-muted-foreground">
+              {m.customerCode ?? '—'}
+              {m.city ? ` · ${m.city}` : ''}
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy === m.placeId}
+                onClick={() => void decide(m, 'confirmed')}
+                className="h-8 flex-1 rounded-md bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50"
+              >
+                Pelanggan
+              </button>
+              <button
+                type="button"
+                disabled={busy === m.placeId}
+                onClick={() => void decide(m, 'rejected')}
+                className="h-8 flex-1 rounded-md border border-border text-sm text-muted-foreground disabled:opacity-50"
+              >
+                Bukan
+              </button>
+            </div>
+          </div>
+        ))
+      )}
+    </div>
+  )
+}

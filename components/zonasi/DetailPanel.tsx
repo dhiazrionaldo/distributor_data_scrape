@@ -1,0 +1,192 @@
+'use client'
+
+import type { Marker, ProvinceSummary } from '@/lib/zonasi/query/zones'
+
+const nf = new Intl.NumberFormat('id-ID')
+const rf = new Intl.NumberFormat('id-ID', {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+})
+
+export function DetailPanel({
+  marker, province, provinceMarkers, onSelectMarker,
+}: {
+  marker: Marker | null
+  province: ProvinceSummary | null
+  provinceMarkers: Marker[]
+  onSelectMarker: (id: string) => void
+}) {
+  if (marker) return <MarkerDetail marker={marker} />
+  if (province) {
+    return (
+      <ProvinceDetail
+        province={province}
+        markers={provinceMarkers}
+        onSelectMarker={onSelectMarker}
+      />
+    )
+  }
+  return (
+    <p className="text-sm leading-relaxed text-muted-foreground">
+      Pilih provinsi atau lokasi pada peta untuk melihat detail.
+    </p>
+  )
+}
+
+function Field({
+  label, value, mono = false,
+}: { label: string; value: string | null; mono?: boolean }) {
+  // Missing fields are omitted entirely. The source file has 316 null phone
+  // numbers; a column of dashes reads as broken.
+  if (!value) return null
+  return (
+    <div className="mb-3">
+      <div className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </div>
+      <div className={mono ? 'font-mono text-[13px]' : 'text-[13px]'}>{value}</div>
+    </div>
+  )
+}
+
+function MarkerDetail({ marker }: { marker: Marker }) {
+  const isCustomer = marker.kind === 'customer'
+  const color = isCustomer
+    ? 'var(--color-marker-customer)'
+    : 'var(--color-marker-prospect)'
+
+  return (
+    <div>
+      <h2 className="mb-2 text-base font-semibold leading-snug">{marker.name}</h2>
+
+      <span
+        className="mb-4 inline-flex h-5 items-center rounded-full px-2 text-[11px] font-medium"
+        style={{
+          background: `color-mix(in oklch, ${color} 12%, transparent)`,
+          color,
+        }}
+      >
+        {isCustomer ? 'Pelanggan MGF' : 'Prospek'}
+      </span>
+
+      {marker.needsReview && (
+        <p className="mb-3 text-[11px]" style={{ color: 'var(--color-warning)' }}>
+          Kecocokan belum dikonfirmasi.
+        </p>
+      )}
+
+      {marker.approximate && (
+        <p className="mb-3 text-[11px]" style={{ color: 'var(--color-warning)' }}>
+          Lokasi perkiraan (pusat kota).
+        </p>
+      )}
+
+      <Field label="Alamat" value={marker.address} />
+      <Field label="Kota" value={marker.city} />
+      <Field label="Kode pelanggan" value={marker.customerCode} mono />
+      <Field label="Telepon" value={marker.phone} mono />
+      <Field
+        label="Rating"
+        value={
+          marker.rating === null
+            ? null
+            : `${rf.format(marker.rating)} (${nf.format(marker.ratingCount ?? 0)})`
+        }
+      />
+      <Field
+        label="Jenis"
+        value={
+          marker.placeKind && marker.placeKind !== 'unknown'
+            ? `Perkiraan: ${marker.placeKind === 'processor' ? 'prosesor' : 'distributor'}`
+            : null
+        }
+      />
+      <Field
+        label="Koordinat"
+        value={`${marker.lat.toFixed(5)}, ${marker.lng.toFixed(5)}`}
+        mono
+      />
+
+      {marker.rawTypes.length > 0 && (
+        <Field label="Kategori sumber" value={marker.rawTypes.join(', ')} />
+      )}
+
+      {marker.website && (
+        <a
+          href={marker.website}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+        >
+          Buka situs
+        </a>
+      )}
+    </div>
+  )
+}
+
+function ProvinceDetail({
+  province, markers, onSelectMarker,
+}: {
+  province: ProvinceSummary
+  markers: Marker[]
+  onSelectMarker: (id: string) => void
+}) {
+  const total = province.customers + province.prospects
+  const coverage = total === 0 ? 0 : Math.round((province.customers / total) * 100)
+
+  return (
+    <div>
+      <h2 className="mb-3 text-base font-semibold">{province.name}</h2>
+
+      <div className="mb-4 grid grid-cols-3 gap-2 text-center">
+        <Stat label="Pelanggan" value={nf.format(province.customers)} />
+        <Stat label="Prospek" value={nf.format(province.prospects)} />
+        <Stat label="Cakupan" value={`${coverage}%`} />
+      </div>
+
+      {markers.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Belum ada lokasi di provinsi ini.
+        </p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {markers.map((m) => (
+            <li key={m.id}>
+              <button
+                type="button"
+                onClick={() => onSelectMarker(m.id)}
+                className="flex h-11 w-full items-center gap-2 px-1 text-left hover:bg-muted"
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{
+                    background:
+                      m.kind === 'customer'
+                        ? 'var(--color-marker-customer)'
+                        : 'var(--color-marker-prospect)',
+                  }}
+                />
+                <span className="min-w-0">
+                  <span className="block truncate text-[13px]">{m.name}</span>
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    {m.city}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md bg-muted p-2">
+      <div className="text-lg font-semibold">{value}</div>
+      <div className="text-[11px] text-muted-foreground">{label}</div>
+    </div>
+  )
+}
