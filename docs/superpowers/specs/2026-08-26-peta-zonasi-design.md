@@ -150,8 +150,13 @@ surfaced the place plus name keywords: `tempered`, `pabrik`, `industri`,
 Because it will sometimes be wrong, it drives a *filter* only, and the detail
 panel always shows `raw_types` so a human can judge.
 
-**`province_code` is the universal join key.** The canonical province list is
-derived from the GeoJSON that renders the map, not from a hand-typed table —
+**`province_code` is the universal join key.** It is a slug of the province
+name (`jawa-barat`), not the GeoJSON's `KODE_PROV`: that field assigns `91`
+to all four Papua provinces and `92` to both Papua Barat and Papua Barat
+Daya, giving only 34 distinct codes for 38 features. Province names are
+distinct, so the slug is unique and needs no external numbering scheme.
+The canonical list is still derived from the GeoJSON that renders the map,
+not from a hand-typed table —
 the map geometry is the source of truth, and any code absent from the GeoJSON
 is a bug caught by a test. `provinces.ts` holds an alias map from every observed
 `Kota` and `Region Name` spelling to that canonical code.

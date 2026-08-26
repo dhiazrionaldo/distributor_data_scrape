@@ -22,6 +22,18 @@
 - **All user-facing copy is Indonesian** for domain nouns (pelanggan, prospek, provinsi, zona, kota), English for interface verbs. Numbers use Indonesian locale: `1.247`, `4,3`, `26 Agu 2026`.
 - **Every task ends with a passing test run and a commit.**
 
+> **Amendment (2026-08-26, during Task 1).** `province_code` is a **slug of the
+> province name** (`jawa-barat`, `dki-jakarta`, `papua-pegunungan`), not
+> `KODE_PROV`. The shipped GeoJSON assigns code `91` to all four Papua
+> provinces and `92` to both Papua Barat and Papua Barat Daya — 38 features
+> carry only 34 distinct codes, so `KODE_PROV` cannot be a join key. Province
+> names are all distinct and yield 38 unique slugs. `Province.bpsCode` retains
+> the shipped value as informational data. Every test fixture in later tasks
+> that uses a numeric code (`'31'`, `'32'`, `'35'`, `'36'`) must use the
+> corresponding slug instead: `dki-jakarta`, `jawa-barat`, `jawa-timur`,
+> `banten`.
+
+
 ### Shared types
 
 Defined once in Task 1, imported everywhere. Later tasks depend on these exact names.
