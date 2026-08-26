@@ -1,0 +1,263 @@
+import { DatabaseSync } from 'node:sqlite'
+import fs from 'node:fs'
+import path from 'node:path'
+import { allProvinces } from '@/lib/zonasi/provinces'
+import type { GeocodeStatus, MatchStatus, PlaceKind, ProvinceCode } from '@/lib/zonasi/types'
+import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
+
+export class ScrapeInProgressError extends Error {
+  constructor() {
+    super('a scrape run is already in progress')
+    this.name = 'ScrapeInProgressError'
+  }
+}
+
+export interface CustomerRow extends RawCustomer {
+  id: number
+  lat: number | null
+  lng: number | null
+  geocodeStatus: GeocodeStatus
+}
+
+export interface PlaceInput {
+  placeId: string
+  name: string
+  nameNorm: string
+  address: string | null
+  city: string | null
+  provinceCode: ProvinceCode
+  lat: number
+  lng: number
+  phone: string | null
+  website: string | null
+  rating: number | null
+  ratingCount: number | null
+  rawTypes: string[]
+  kind: PlaceKind
+}
+
+export interface PlaceRow extends PlaceInput {
+  id: number
+  firstSeenAt: string
+  lastSeenAt: string
+}
+
+export interface MatchInput {
+  placeId: string
+  customerId: number | null
+  score: number
+  status: MatchStatus
+}
+
+export interface MatchRow extends MatchInput {
+  decidedAt: string | null
+}
+
+export interface RunRow {
+  id: number
+  startedAt: string
+  finishedAt: string | null
+  requestsUsed: number
+  placesFound: number
+  status: 'running' | 'ok' | 'partial' | 'failed'
+  error: string | null
+}
+
+export const DEFAULT_DB_PATH = path.resolve(process.cwd(), 'data/zonasi.db')
+
+export function openDb(dbPath: string = DEFAULT_DB_PATH): DatabaseSync {
+  if (dbPath !== ':memory:') {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true })
+  }
+  const db = new DatabaseSync(dbPath)
+  db.exec('PRAGMA foreign_keys = ON')
+  return db
+}
+
+export function migrate(db: DatabaseSync): void {
+  const sql = fs.readFileSync(
+    path.resolve(process.cwd(), 'lib/zonasi/db/schema.sql'),
+    'utf-8',
+  )
+  db.exec(sql)
+}
+
+export function upsertCustomers(db: DatabaseSync, rows: RawCustomer[]): number {
+  const stmt = db.prepare(`
+    INSERT INTO customers
+      (code, title, name, name_norm, addr1, addr2, addr3, city, province_code, postal, phone)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(code) DO UPDATE SET
+      title=excluded.title, name=excluded.name, name_norm=excluded.name_norm,
+      addr1=excluded.addr1, addr2=excluded.addr2, addr3=excluded.addr3,
+      city=excluded.city, province_code=excluded.province_code,
+      postal=excluded.postal, phone=excluded.phone
+  `)
+  let n = 0
+  for (const r of rows) {
+    stmt.run(r.code, r.title, r.name, r.nameNorm, r.addr1, r.addr2, r.addr3,
+             r.city, r.provinceCode, r.postal, r.phone)
+    n++
+  }
+  return n
+}
+
+export function listCustomers(db: DatabaseSync): CustomerRow[] {
+  const rows = db.prepare('SELECT * FROM customers ORDER BY id').all() as Record<string, unknown>[]
+  return rows.map((r) => ({
+    id: Number(r.id),
+    code: String(r.code),
+    title: (r.title as string) ?? null,
+    name: String(r.name),
+    nameNorm: String(r.name_norm),
+    addr1: (r.addr1 as string) ?? null,
+    addr2: (r.addr2 as string) ?? null,
+    addr3: (r.addr3 as string) ?? null,
+    city: String(r.city),
+    provinceCode: String(r.province_code),
+    postal: (r.postal as string) ?? null,
+    phone: (r.phone as string) ?? null,
+    lat: r.lat === null ? null : Number(r.lat),
+    lng: r.lng === null ? null : Number(r.lng),
+    geocodeStatus: String(r.geocode_status) as GeocodeStatus,
+  }))
+}
+
+export function setCustomerGeocode(
+  db: DatabaseSync,
+  code: string,
+  v: { lat: number | null; lng: number | null; status: GeocodeStatus },
+): void {
+  db.prepare('UPDATE customers SET lat=?, lng=?, geocode_status=? WHERE code=?')
+    .run(v.lat, v.lng, v.status, code)
+}
+
+export function upsertPlaces(db: DatabaseSync, rows: PlaceInput[]): number {
+  const now = new Date().toISOString()
+  const stmt = db.prepare(`
+    INSERT INTO places
+      (place_id, name, name_norm, address, city, province_code, lat, lng,
+       phone, website, rating, rating_count, raw_types, kind,
+       first_seen_at, last_seen_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(place_id) DO UPDATE SET
+      name=excluded.name, name_norm=excluded.name_norm, address=excluded.address,
+      city=excluded.city, province_code=excluded.province_code,
+      lat=excluded.lat, lng=excluded.lng, phone=excluded.phone,
+      website=excluded.website, rating=excluded.rating,
+      rating_count=excluded.rating_count, raw_types=excluded.raw_types,
+      kind=excluded.kind, last_seen_at=excluded.last_seen_at
+  `)
+  let n = 0
+  for (const r of rows) {
+    stmt.run(r.placeId, r.name, r.nameNorm, r.address, r.city, r.provinceCode,
+             r.lat, r.lng, r.phone, r.website, r.rating, r.ratingCount,
+             JSON.stringify(r.rawTypes), r.kind, now, now)
+    n++
+  }
+  return n
+}
+
+export function listPlaces(db: DatabaseSync): PlaceRow[] {
+  const rows = db.prepare('SELECT * FROM places ORDER BY id').all() as Record<string, unknown>[]
+  return rows.map((r) => ({
+    id: Number(r.id),
+    placeId: String(r.place_id),
+    name: String(r.name),
+    nameNorm: String(r.name_norm),
+    address: (r.address as string) ?? null,
+    city: (r.city as string) ?? null,
+    provinceCode: String(r.province_code),
+    lat: Number(r.lat),
+    lng: Number(r.lng),
+    phone: (r.phone as string) ?? null,
+    website: (r.website as string) ?? null,
+    rating: r.rating === null ? null : Number(r.rating),
+    ratingCount: r.rating_count === null ? null : Number(r.rating_count),
+    rawTypes: JSON.parse(String(r.raw_types)) as string[],
+    kind: String(r.kind) as PlaceKind,
+    firstSeenAt: String(r.first_seen_at),
+    lastSeenAt: String(r.last_seen_at),
+  }))
+}
+
+export function putMatch(db: DatabaseSync, m: MatchInput): void {
+  const decided = m.status === 'confirmed' || m.status === 'rejected'
+    ? new Date().toISOString()
+    : null
+  db.prepare(`
+    INSERT INTO matches (place_id, customer_id, score, status, decided_at)
+    VALUES (?,?,?,?,?)
+    ON CONFLICT(place_id) DO UPDATE SET
+      customer_id=excluded.customer_id, score=excluded.score,
+      status=excluded.status, decided_at=excluded.decided_at
+  `).run(m.placeId, m.customerId, m.score, m.status, decided)
+}
+
+export function listMatches(db: DatabaseSync): MatchRow[] {
+  const rows = db.prepare('SELECT * FROM matches').all() as Record<string, unknown>[]
+  return rows.map((r) => ({
+    placeId: String(r.place_id),
+    customerId: r.customer_id === null ? null : Number(r.customer_id),
+    score: Number(r.score),
+    status: String(r.status) as MatchStatus,
+    decidedAt: (r.decided_at as string) ?? null,
+  }))
+}
+
+export function startRun(db: DatabaseSync): number {
+  const running = db.prepare(
+    "SELECT id FROM scrape_runs WHERE status='running' LIMIT 1",
+  ).get()
+  if (running) throw new ScrapeInProgressError()
+
+  const info = db.prepare(
+    "INSERT INTO scrape_runs (started_at, status) VALUES (?, 'running')",
+  ).run(new Date().toISOString())
+  return Number(info.lastInsertRowid)
+}
+
+export function finishRun(
+  db: DatabaseSync,
+  id: number,
+  v: { status: RunRow['status']; requestsUsed: number; placesFound: number; error?: string },
+): void {
+  db.prepare(`
+    UPDATE scrape_runs
+       SET finished_at=?, status=?, requests_used=?, places_found=?, error=?
+     WHERE id=?
+  `).run(new Date().toISOString(), v.status, v.requestsUsed, v.placesFound,
+         v.error ?? null, id)
+}
+
+export function latestRun(db: DatabaseSync): RunRow | null {
+  const r = db.prepare('SELECT * FROM scrape_runs ORDER BY id DESC LIMIT 1')
+    .get() as Record<string, unknown> | undefined
+  if (!r) return null
+  return {
+    id: Number(r.id),
+    startedAt: String(r.started_at),
+    finishedAt: (r.finished_at as string) ?? null,
+    requestsUsed: Number(r.requests_used),
+    placesFound: Number(r.places_found),
+    status: String(r.status) as RunRow['status'],
+    error: (r.error as string) ?? null,
+  }
+}
+
+export function markProvinceScraped(db: DatabaseSync, code: ProvinceCode, at: string): void {
+  db.prepare(`
+    INSERT INTO province_state (province_code, last_scraped_at) VALUES (?,?)
+    ON CONFLICT(province_code) DO UPDATE SET last_scraped_at=excluded.last_scraped_at
+  `).run(code, at)
+}
+
+/** Provinces never scraped, or last scraped longer ago than the window. */
+export function staleProvinces(db: DatabaseSync, staleAfterDays: number): ProvinceCode[] {
+  const cutoff = new Date(Date.now() - staleAfterDays * 864e5).toISOString()
+  const fresh = new Set(
+    (db.prepare('SELECT province_code FROM province_state WHERE last_scraped_at > ?')
+      .all(cutoff) as Record<string, unknown>[]).map((r) => String(r.province_code)),
+  )
+  return allProvinces().map((p) => p.code).filter((c) => !fresh.has(c))
+}
