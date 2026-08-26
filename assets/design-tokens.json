@@ -1,0 +1,257 @@
+{
+  "brand": "Peta Zonasi - Zona Emerald",
+  "primitive": {
+    "color": {
+      "primary": {
+        "50": {
+          "$value": "#EBF9F2",
+          "$type": "color"
+        },
+        "100": {
+          "$value": "#D6F3E6",
+          "$type": "color"
+        },
+        "200": {
+          "$value": "#B8E9D3",
+          "$type": "color"
+        },
+        "300": {
+          "$value": "#93DBBC",
+          "$type": "color"
+        },
+        "400": {
+          "$value": "#57B993",
+          "$type": "color"
+        },
+        "500": {
+          "$value": "#007A55",
+          "$type": "color"
+        },
+        "600": {
+          "$value": "#006542",
+          "$type": "color"
+        },
+        "700": {
+          "$value": "#005031",
+          "$type": "color"
+        },
+        "800": {
+          "$value": "#003B22",
+          "$type": "color"
+        },
+        "900": {
+          "$value": "#002614",
+          "$type": "color"
+        }
+      },
+      "secondary": {
+        "50": {
+          "$value": "#EDE3FC",
+          "$type": "color"
+        },
+        "100": {
+          "$value": "#E8D4FF",
+          "$type": "color"
+        },
+        "200": {
+          "$value": "#DFBEFF",
+          "$type": "color"
+        },
+        "300": {
+          "$value": "#D3A0FF",
+          "$type": "color"
+        },
+        "400": {
+          "$value": "#B36EFF",
+          "$type": "color"
+        },
+        "500": {
+          "$value": "#7719C1",
+          "$type": "color"
+        },
+        "600": {
+          "$value": "#6300A7",
+          "$type": "color"
+        },
+        "700": {
+          "$value": "#4E0089",
+          "$type": "color"
+        },
+        "800": {
+          "$value": "#380068",
+          "$type": "color"
+        },
+        "900": {
+          "$value": "#230046",
+          "$type": "color"
+        }
+      },
+      "accent": {
+        "50": {
+          "$value": "#E8FDF2",
+          "$type": "color"
+        },
+        "100": {
+          "$value": "#CEF8E4",
+          "$type": "color"
+        },
+        "200": {
+          "$value": "#A8F1D0",
+          "$type": "color"
+        },
+        "300": {
+          "$value": "#74E4B7",
+          "$type": "color"
+        },
+        "400": {
+          "$value": "#00C28C",
+          "$type": "color"
+        },
+        "500": {
+          "$value": "#00834D",
+          "$type": "color"
+        },
+        "600": {
+          "$value": "#006D3B",
+          "$type": "color"
+        },
+        "700": {
+          "$value": "#00572A",
+          "$type": "color"
+        },
+        "800": {
+          "$value": "#00411C",
+          "$type": "color"
+        },
+        "900": {
+          "$value": "#002B10",
+          "$type": "color"
+        }
+      }
+    }
+  },
+  "semantic": {
+    "color": {
+      "success": {
+        "$value": "#007A55",
+        "$type": "color"
+      },
+      "warning": {
+        "$value": "#C66D00",
+        "$type": "color"
+      },
+      "error": {
+        "$value": "#E7000B",
+        "$type": "color"
+      },
+      "info": {
+        "$value": "#3B82F6",
+        "$type": "color"
+      },
+      "zone": {
+        "light": {
+          "zone-0": {
+            "$value": "#F5F5F8",
+            "$type": "color"
+          },
+          "zone-1": {
+            "$value": "#EDEDF0",
+            "$type": "color"
+          },
+          "zone-2": {
+            "$value": "#E5E5E8",
+            "$type": "color"
+          },
+          "zone-3": {
+            "$value": "#DDDDE0",
+            "$type": "color"
+          },
+          "zone-4": {
+            "$value": "#D5D5D8",
+            "$type": "color"
+          },
+          "zone-5": {
+            "$value": "#CDCDD0",
+            "$type": "color"
+          }
+        },
+        "dark": {
+          "zone-0": {
+            "$value": "#111113",
+            "$type": "color"
+          },
+          "zone-1": {
+            "$value": "#18181A",
+            "$type": "color"
+          },
+          "zone-2": {
+            "$value": "#1E1E20",
+            "$type": "color"
+          },
+          "zone-3": {
+            "$value": "#252527",
+            "$type": "color"
+          },
+          "zone-4": {
+            "$value": "#2B2C2E",
+            "$type": "color"
+          },
+          "zone-5": {
+            "$value": "#323335",
+            "$type": "color"
+          }
+        }
+      },
+      "marker": {
+        "customer": {
+          "light": {
+            "$value": "#008252",
+            "$type": "color"
+          },
+          "dark": {
+            "$value": "#28EDAF",
+            "$type": "color"
+          }
+        },
+        "prospect": {
+          "light": {
+            "$value": "#7719C1",
+            "$type": "color"
+          },
+          "dark": {
+            "$value": "#A258F0",
+            "$type": "color"
+          }
+        },
+        "halo": {
+          "light": {
+            "$value": "#FFFFFF",
+            "$type": "color"
+          },
+          "dark": {
+            "$value": "#09090B",
+            "$type": "color"
+          }
+        }
+      }
+    }
+  },
+  "typography": {
+    "fontFamily": {
+      "sans": {
+        "$value": "IBM Plex Sans, ui-sans-serif, system-ui, sans-serif",
+        "$type": "fontFamily"
+      },
+      "mono": {
+        "$value": "Geist Mono, ui-monospace, SFMono-Regular, monospace",
+        "$type": "fontFamily"
+      }
+    }
+  },
+  "radius": {
+    "base": {
+      "$value": "0.625rem",
+      "$type": "dimension"
+    }
+  }
+}

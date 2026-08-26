@@ -1,0 +1,59 @@
+/* Generated from docs/brand-guidelines.md — do not edit by hand. */
+
+:root {
+  --color-primary-50: #EBF9F2;
+  --color-primary-100: #D6F3E6;
+  --color-primary-200: #B8E9D3;
+  --color-primary-300: #93DBBC;
+  --color-primary-400: #57B993;
+  --color-primary-500: #007A55;
+  --color-primary-600: #006542;
+  --color-primary-700: #005031;
+  --color-primary-800: #003B22;
+  --color-primary-900: #002614;
+  --color-secondary-50: #EDE3FC;
+  --color-secondary-100: #E8D4FF;
+  --color-secondary-200: #DFBEFF;
+  --color-secondary-300: #D3A0FF;
+  --color-secondary-400: #B36EFF;
+  --color-secondary-500: #7719C1;
+  --color-secondary-600: #6300A7;
+  --color-secondary-700: #4E0089;
+  --color-secondary-800: #380068;
+  --color-secondary-900: #230046;
+  --color-accent-50: #E8FDF2;
+  --color-accent-100: #CEF8E4;
+  --color-accent-200: #A8F1D0;
+  --color-accent-300: #74E4B7;
+  --color-accent-400: #00C28C;
+  --color-accent-500: #00834D;
+  --color-accent-600: #006D3B;
+  --color-accent-700: #00572A;
+  --color-accent-800: #00411C;
+  --color-accent-900: #002B10;
+  --color-success: #007A55;
+  --color-warning: #C66D00;
+  --color-error: #E7000B;
+  --color-info: #3B82F6;
+  --color-zone-0: #F5F5F8;
+  --color-zone-1: #EDEDF0;
+  --color-zone-2: #E5E5E8;
+  --color-zone-3: #DDDDE0;
+  --color-zone-4: #D5D5D8;
+  --color-zone-5: #CDCDD0;
+  --color-marker-customer: #008252;
+  --color-marker-prospect: #7719C1;
+  --color-marker-halo: #FFFFFF;
+}
+
+.dark {
+  --color-zone-0: #111113;
+  --color-zone-1: #18181A;
+  --color-zone-2: #1E1E20;
+  --color-zone-3: #252527;
+  --color-zone-4: #2B2C2E;
+  --color-zone-5: #323335;
+  --color-marker-customer: #28EDAF;
+  --color-marker-prospect: #A258F0;
+  --color-marker-halo: #09090B;
+}
