@@ -1,7 +1,8 @@
-import type { NextConfig } from "next";
+import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
-  /* config options here */
-};
+  // node:sqlite is a Node builtin and externalised automatically; exceljs is not.
+  serverExternalPackages: ['exceljs'],
+}
 
-export default nextConfig;
+export default nextConfig
