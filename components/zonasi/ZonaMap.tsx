@@ -11,18 +11,27 @@ import {
   IDENTITY, MIN_K, clampView, zoomAt, panBy, fitBox, transformOf,
 } from '@/lib/zonasi/client/viewport'
 import type { View } from '@/lib/zonasi/client/viewport'
-import type { Marker, AreaSummary } from '@/lib/zonasi/query/summarize'
+import type { Marker, AreaSummary, Presence } from '@/lib/zonasi/query/summarize'
 import type { Selection } from '@/lib/zonasi/client/useZones'
 import type { Area } from '@/lib/zonasi/types'
 import { Breadcrumb } from './Breadcrumb'
 
-const W = 1000
-const H = 460
+/** Fallback until the container reports its size (first paint, and SSR). */
+const W0 = 1000
+const H0 = 460
 
 /** Below this much pointer travel, a drag is treated as a click. */
 const DRAG_SLOP = 4
 
 const nf = new Intl.NumberFormat('id-ID')
+
+/**
+ * Markers appear once an area is big enough for a dot to mean something:
+ * below a province, always; at the national view, only after zooming in.
+ * Zoomed out, 300 overlapping dots read as noise, so the zone fill carries
+ * the information instead.
+ */
+const MARKER_ZOOM_K = 2
 
 // Tokens are applied through `style`, not SVG presentation attributes:
 // var() is not reliably resolved in attribute position.
@@ -30,6 +39,30 @@ const ZONE_FILL = [
   'var(--color-zone-0)', 'var(--color-zone-1)', 'var(--color-zone-2)',
   'var(--color-zone-3)', 'var(--color-zone-4)', 'var(--color-zone-5)',
 ] as const
+
+/** How strongly the presence hue is mixed into the neutral base, per bin. */
+const PRESENCE_MIX = [16, 26, 38, 50, 62, 74] as const
+
+const PRESENCE_TOKEN: Record<Presence, string | null> = {
+  none: null,
+  customer: 'var(--color-zone-customer)',
+  prospect: 'var(--color-zone-prospect)',
+  both: 'var(--color-zone-both)',
+}
+
+/**
+ * Zone fill: hue says WHICH categories are present, intensity says how many
+ * untapped prospects. An empty area keeps the plain neutral step.
+ *
+ * A customer-only area has no prospects to rank, so it sits at the lowest
+ * mix — it is context, not a target.
+ */
+function zoneFill(presence: Presence, bin: number): string {
+  const token = PRESENCE_TOKEN[presence]
+  if (!token) return ZONE_FILL[0]
+  const mix = presence === 'customer' ? PRESENCE_MIX[0] : PRESENCE_MIX[bin] ?? PRESENCE_MIX[0]
+  return `color-mix(in oklch, ${token} ${mix}%, ${ZONE_FILL[0]})`
+}
 
 interface Props {
   areas: AreaSummary[]
@@ -47,11 +80,50 @@ export function ZonaMap({
 }: Props) {
   const { collection, loading, error } = useGeometry(drill.level, drill.areaCode)
   const svgRef = useRef<SVGSVGElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
+
+  // The projection is fitted to the real container, so the map fills whatever
+  // space the layout gives it instead of letterboxing inside a fixed 1000x460
+  // box. Measured rather than assumed, because the side panels change width
+  // at the lg breakpoint.
+  const [{ W, H }, setSize] = useState({ W: W0, H: H0 })
+
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el) return
+
+    const measure = () => {
+      const { width, height } = el.getBoundingClientRect()
+      if (width > 0 && height > 0) {
+        // Functional update so an unchanged size does not re-render, which
+        // would otherwise reset the pan/zoom on every scroll-driven callback.
+        setSize((prev) => {
+          const next = { W: Math.round(width), H: Math.round(height) }
+          return prev.W === next.W && prev.H === next.H ? prev : next
+        })
+      }
+    }
+
+    measure()
+
+    const ro =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+    ro?.observe(el)
+    // Belt and braces: the observer covers layout changes the window does not
+    // report (the lg breakpoint moving the side panels), and the window
+    // listener covers environments where observer callbacks are throttled.
+    window.addEventListener('resize', measure)
+
+    return () => {
+      ro?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
+  }, [])
 
   // The view is keyed by the level on screen and derived, not reset in an
   // effect: drilling refits the projection, so the old pan/zoom is meaningless
   // and must not be carried across.
-  const viewKey = `${drill.level}:${drill.areaCode ?? ''}`
+  const viewKey = `${drill.level}:${drill.areaCode ?? ''}:${W}x${H}`
   const [stored, setStored] = useState<View & { key: string }>({
     key: viewKey, ...IDENTITY,
   })
@@ -64,7 +136,7 @@ export function ZonaMap({
 
   const proj = useMemo(
     () => (collection ? buildProjectionFor(collection, W, H) : null),
-    [collection],
+    [collection, W, H],
   )
 
   const byCode = useMemo(() => new Map(areas.map((a) => [a.code, a])), [areas])
@@ -102,7 +174,7 @@ export function ZonaMap({
 
     svg.addEventListener('wheel', onWheel, { passive: false })
     return () => svg.removeEventListener('wheel', onWheel)
-  }, [toSvg, viewKey])
+  }, [toSvg, viewKey, W, H])
 
   const drag = useRef<{ x: number; y: number; moved: number } | null>(null)
   const [panning, setPanning] = useState(false)
@@ -158,10 +230,13 @@ export function ZonaMap({
     setView(fitBox(proj.bounds(feature), W, H))
   }
 
+  // Below a province a dot is already meaningful; nationally it takes a zoom.
+  const showMarkers = drill.level !== 'province' || view.k >= MARKER_ZOOM_K
+
   const empty = markers.length === 0
 
   return (
-    <div className="relative h-full w-full">
+    <div ref={boxRef} className="relative h-full w-full">
       <Breadcrumb trail={drill.trail} onNavigate={onDrill} />
 
       {error && (
@@ -248,24 +323,23 @@ export function ZonaMap({
                 aria-label={
                   `${name}: ${nf.format(prospects)} prospek belum digarap, ` +
                   `${nf.format(customers)} pelanggan` +
+                  (summary?.presence === 'both' ? ' — pelanggan dan prospek' : '') +
                   (canDrill ? '' : ' — wilayah terkecil')
                 }
                 className={canDrill ? 'cursor-pointer outline-none' : 'cursor-default outline-none'}
                 vectorEffect="non-scaling-stroke"
                 style={{
-                  fill: ZONE_FILL[summary?.bin ?? 0],
-                  fillOpacity: dim ? 0.35 : 1,
+                  // Whitespace no longer needs its own outline: it IS the
+                  // violet fill, so the outline would say the same thing twice.
+                  fill: zoneFill(summary?.presence ?? 'none', summary?.bin ?? 0),
+                  fillOpacity: dim ? 0.3 : 1,
                   stroke: isSelected
                     ? 'var(--color-primary)'
-                    : isWhitespace
-                      ? 'var(--color-marker-prospect)'
-                      : 'var(--color-province-stroke)',
+                    : 'var(--color-province-stroke)',
                   strokeWidth: isSelected
                     ? 'var(--province-stroke-w-selected)'
-                    : isWhitespace
-                      ? 'var(--area-stroke-w-whitespace)'
-                      : 'var(--province-stroke-w)',
-                  strokeOpacity: dim ? 0.35 : 1,
+                    : 'var(--province-stroke-w)',
+                  strokeOpacity: dim ? 0.3 : 1,
                 }}
                 onClick={() => {
                   if (wasDragged()) return
@@ -289,7 +363,50 @@ export function ZonaMap({
             )
           })}
 
-          {proj &&
+          {/* Zones holding BOTH customers and prospects, flagged while the
+              dots are hidden. Orange and emerald converge under red-green
+              colour-vision deficiency, so the category never rests on hue
+              alone. */}
+          {proj && !showMarkers &&
+            proj.features.map((f) => {
+              const feature = f as AreaFeature
+              const code = codeOfFeature(feature, drill.level)
+              const summary = byCode.get(code)
+              if (summary?.presence !== 'both') return null
+              if (whitespaceOnly) return null
+
+              const [cx, cy] = proj.centroid(feature)
+              if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null
+
+              const rr = 7 / view.k
+              return (
+                <g key={`flag:${code}`} pointerEvents="none" aria-hidden>
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={rr}
+                    vectorEffect="non-scaling-stroke"
+                    style={{
+                      fill: 'var(--color-zone-both)',
+                      stroke: 'var(--color-marker-halo)',
+                      strokeWidth: 1.5,
+                    }}
+                  />
+                  <text
+                    x={cx}
+                    y={cy + rr * 0.36}
+                    textAnchor="middle"
+                    fontSize={rr * 1.25}
+                    fontWeight={700}
+                    style={{ fill: 'var(--color-marker-halo)' }}
+                  >
+                    !
+                  </text>
+                </g>
+              )
+            })}
+
+          {proj && showMarkers &&
             markers.map((m) => {
               const pt = proj.project(m.lng, m.lat)
               if (!pt) return null
@@ -311,10 +428,13 @@ export function ZonaMap({
                     r={r}
                     vectorEffect="non-scaling-stroke"
                     style={{
-                      // Hollow ring = approximate geocode; never overstate precision.
-                      fill: m.approximate ? 'none' : color,
-                      stroke: m.approximate ? color : 'var(--color-marker-halo)',
-                      strokeWidth: 2,
+                      // Always solid, always ringed by the page colour: a
+                      // hollow dot over a coloured zone is close to invisible.
+                      fill: color,
+                      stroke: 'var(--color-marker-halo)',
+                      // Approximate geocodes keep a thinner ring rather than
+                      // losing their fill — still honest, still legible.
+                      strokeWidth: m.approximate ? 1 : 2,
                       // Dashed halo = match awaiting review, so no third hue is needed.
                       strokeDasharray: m.needsReview ? '2 2' : undefined,
                     }}
@@ -379,10 +499,10 @@ export function ZonaMap({
 
       {/* Sits above the zoom controls it describes, clear of the mode toggle
           in the opposite corner. */}
-      <p className="pointer-events-none absolute bottom-12 right-3 text-[10px] text-muted-foreground">
+      {/* <p className="pointer-events-none absolute bottom-12 right-3 text-[10px] text-muted-foreground">
         Gulir untuk memperbesar · seret untuk menggeser
         {canDrill ? ' · klik wilayah untuk menelusuri' : ' · klik dua kali untuk fokus'}
-      </p>
+      </p> */}
     </div>
   )
 }

@@ -27,7 +27,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={cn("h-full", "antialiased", geistSans.variable, geistMono.variable, "font-sans", ibmPlexSans.variable)}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      {/* h-full, not min-h-full: a percentage height needs a definite
+          parent, and overflow-hidden is what keeps the app to one screen. */}
+      <body className="h-full overflow-hidden">{children}</body>
     </html>
   );
 }

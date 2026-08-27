@@ -38,6 +38,22 @@ export interface Marker {
   needsReview: boolean
 }
 
+/**
+ * Which categories an area holds. Drives the zone fill, because at the
+ * national view individual dots are too small to read.
+ *
+ * 'prospect' is exactly the whitespace case — demand with no MGF presence —
+ * so the two are the same fact and the fill carries it.
+ */
+export type Presence = 'none' | 'customer' | 'prospect' | 'both'
+
+export function presenceOf(customers: number, prospects: number): Presence {
+  if (customers > 0 && prospects > 0) return 'both'
+  if (customers > 0) return 'customer'
+  if (prospects > 0) return 'prospect'
+  return 'none'
+}
+
 export interface AreaSummary {
   code: string
   level: AreaLevel
@@ -48,6 +64,7 @@ export interface AreaSummary {
   bin: number
   /** Prospects but no customers: proven demand, no MGF presence. */
   whitespace: boolean
+  presence: Presence
 }
 
 export interface UnplacedCustomer {
@@ -110,6 +127,7 @@ export function summarize(
       prospects: c.prospects,
       bin: binFor(level, c.prospects),
       whitespace: c.prospects > 0 && c.customers === 0,
+      presence: presenceOf(c.customers, c.prospects),
     }
   })
 }

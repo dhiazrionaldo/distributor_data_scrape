@@ -49,7 +49,7 @@ export function FilterRail({
           Kategori
         </h2>
         <LegendRow
-          label="Pelanggan"
+          label="Customer"
           count={customers}
           on={filters.customer}
           color="var(--color-marker-customer)"
@@ -66,23 +66,18 @@ export function FilterRail({
 
       <section>
         <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Prospek belum digarap
+          Warna wilayah
         </h2>
-        <div className="flex items-center gap-1">
-          {labels.map((label, b) => (
-            <div
-              key={label}
-              title={label}
-              aria-label={`${label} prospek`}
-              className="h-2.5 w-5 rounded-[2px] border border-border"
-              style={{ background: `var(--color-zone-${b})` }}
-            />
-          ))}
-        </div>
-        <div className="mt-1 flex justify-between font-mono text-[10px] text-muted-foreground">
-          <span>{labels[0]}</span>
-          <span>{labels[labels.length - 1]}</span>
-        </div>
+        <ul className="space-y-1">
+          <ZoneKey token="var(--color-zone-prospect)" mix={50} label="Hanya prospek" />
+          <ZoneKey token="var(--color-zone-both)" mix={50} label="Prospek + pelanggan" flag />
+          <ZoneKey token="var(--color-zone-customer)" mix={16} label="Hanya pelanggan" />
+          <ZoneKey token={null} mix={0} label="Belum ada data" />
+        </ul>
+        <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
+          Makin pekat, makin banyak prospek yang belum digarap
+          ({labels[1]} – {labels[labels.length - 1]}).
+        </p>
       </section>
 
       <button
@@ -154,13 +149,45 @@ export function FilterRail({
         Perlu ditinjau · {nf.format(data.reviewCount)}
       </button>
 
-      {data.unplacedCustomers.length > 0 && (
+      {/* {data.unplacedCustomers.length > 0 && (
         <p className="text-[11px] leading-relaxed text-muted-foreground">
           {nf.format(data.unplacedCustomers.length)} pelanggan belum punya
           koordinat dan tidak tampil di peta.
         </p>
-      )}
+      )} */}
     </div>
+  )
+}
+
+/** One row of the zone-colour key: the swatch mirrors the map exactly. */
+function ZoneKey({
+  token, mix, label, flag = false,
+}: { token: string | null; mix: number; label: string; flag?: boolean }) {
+  return (
+    <li className="flex items-center gap-2 text-[12px]">
+      <span
+        aria-hidden
+        className="relative flex h-4 w-6 shrink-0 items-center justify-center rounded-[2px] border border-border"
+        style={{
+          background: token
+            ? `color-mix(in oklch, ${token} ${mix}%, var(--color-zone-0))`
+            : 'var(--color-zone-0)',
+        }}
+      >
+        {flag && (
+          <span
+            className="flex h-3 w-3 items-center justify-center rounded-full text-[8px] font-bold leading-none"
+            style={{
+              background: 'var(--color-zone-both)',
+              color: 'var(--color-marker-halo)',
+            }}
+          >
+            !
+          </span>
+        )}
+      </span>
+      {label}
+    </li>
   )
 }
 

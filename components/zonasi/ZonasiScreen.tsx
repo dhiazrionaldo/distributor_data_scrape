@@ -147,7 +147,7 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
   }
 
   return (
-    <div className="grid h-full grid-rows-[56px_minmax(0,1fr)]">
+    <div className="grid h-dvh grid-rows-[56px_minmax(0,1fr)] overflow-hidden">
       <header className="flex items-center gap-4 border-b border-border px-4">
         <h1 className="text-xl font-semibold tracking-tight">Peta Zonasi</h1>
 
@@ -178,7 +178,10 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
         </div>
       </header>
 
-      <div className="grid min-h-0 grid-cols-[260px_minmax(480px,1fr)_340px]">
+      {/* The map column is minmax(0,1fr) so it absorbs the squeeze; the
+          side panels shrink with the viewport instead of overflowing it.
+          Below lg the detail panel becomes an overlay (see below). */}
+      <div className="relative grid min-h-0 grid-cols-[minmax(190px,240px)_minmax(0,1fr)] lg:grid-cols-[minmax(200px,260px)_minmax(0,1fr)_minmax(280px,340px)]">
         <aside className="min-h-0 overflow-y-auto border-r border-border bg-sidebar p-4">
           <FilterRail
             data={data}
@@ -221,7 +224,17 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
           <MapModeToggle mode={mode} onChange={setMode} />
         </main>
 
-        <aside className="min-h-0 overflow-y-auto border-l border-border bg-card p-5">
+        {/* Third column on lg+. Below that the grid has only two columns, so
+            it floats over the map's right edge — and only when there is
+            something to show, so it never covers the map for nothing. */}
+        <aside
+          className={
+            'min-h-0 overflow-y-auto border-l border-border bg-card p-5 ' +
+            'max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 ' +
+            'max-lg:w-[min(340px,80vw)] max-lg:shadow-lg ' +
+            (reviewOpen || selectedMarker || selectedArea ? '' : 'max-lg:hidden')
+          }
+        >
           {reviewOpen ? (
             <ReviewQueue items={reviewItems} onDecided={() => void refresh()} />
           ) : (

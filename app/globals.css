@@ -54,6 +54,9 @@
   --color-zone-3: var(--zone-3);
   --color-zone-4: var(--zone-4);
   --color-zone-5: var(--zone-5);
+  --color-zone-customer: var(--zone-customer);
+  --color-zone-prospect: var(--zone-prospect);
+  --color-zone-both: var(--zone-both);
   --color-marker-customer: var(--marker-customer);
   --color-marker-prospect: var(--marker-prospect);
   --color-marker-halo: var(--marker-halo);
@@ -112,6 +115,17 @@
   --zone-5: oklch(0.850 0.004 285); /* 50+   */
 
   /* Semantic: markers */
+  /* Zone fill by WHICH CATEGORIES ARE PRESENT. The neutral ramp above still
+     supplies the base each of these is mixed into, so intensity keeps meaning
+     "how many untapped prospects" inside each category.
+
+     Amber for "both" is not decorative: orange and emerald converge under
+     red-green colour-vision deficiency, so a "both" zone also carries a "!"
+     glyph. The distinction never rests on hue alone. */
+  --zone-customer: oklch(0.52 0.15 165);
+  --zone-prospect: oklch(0.47 0.23 303);
+  --zone-both: oklch(0.68 0.16 62);
+
   --marker-customer: oklch(0.52 0.15 165);
   --marker-prospect: oklch(0.47 0.23 303);
   --marker-halo: oklch(1 0 0);
@@ -171,6 +185,10 @@
   --zone-3: oklch(0.264 0.004 285);
   --zone-4: oklch(0.292 0.004 285);
   --zone-5: oklch(0.320 0.004 285);
+
+  --zone-customer: oklch(0.72 0.15 165);
+  --zone-prospect: oklch(0.62 0.22 303);
+  --zone-both: oklch(0.76 0.15 62);
 
   --marker-customer: oklch(0.84 0.17 165);
   --marker-prospect: oklch(0.62 0.22 303);
