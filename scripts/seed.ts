@@ -1,8 +1,12 @@
 /**
  * Rebuild data/zonasi.db from the Excel source.
  *
- *   npm run seed              ingest customers only (no API calls, free)
- *   npm run seed -- --geocode also geocode (costs money, needs an API key)
+ *   npm run seed                       ingest customers only (no API calls, free)
+ *   npm run seed -- --geocode          also geocode (costs money, needs an API key)
+ *   npm run seed -- --geocode --via-places
+ *                                      geocode through Places Text Search instead,
+ *                                      for a project where the Geocoding API is not
+ *                                      enabled. Roughly six times the cost per lookup.
  */
 import path from 'node:path'
 import { openDb, migrate, syncAreas, upsertCustomers, listCustomers } from '@/lib/zonasi/db/repository'
@@ -37,23 +41,32 @@ async function main(): Promise<void> {
       console.error('GOOGLE_MAPS_API_KEY is not set; skipping geocode.')
       process.exit(1)
     }
+    const provider = process.argv.includes('--via-places') ? 'places' : 'geocoding'
+    if (provider === 'places') {
+      console.log('Geocoding via Places Text Search (~6x the per-lookup cost).')
+    }
+
     try {
-      const t = await geocodeCustomers(db, key)
+      const t = await geocodeCustomers(db, key, { provider })
       console.log(
         `Geocoded: ${t.exact} exact, ${t.approximate} approximate, ` +
         `${t.cityCentroid} city centroid, ${t.failed} failed.`,
       )
     } catch (err) {
       if (!(err instanceof GeocodeConfigError)) throw err
-      console.error(`
-Geocode aborted on the first request: ${err.message}
-`)
+      console.error(`\nGeocode aborted on the first request: ${err.message}\n`)
       console.error('The key reached Google, so this is a project setting, not a typo.')
       console.error('Check, in the Google Cloud console:')
       console.error('  1. Geocoding API is enabled')
       console.error('  2. Billing is enabled on the project')
       console.error('  3. If the key is restricted, it allows server-side use')
       console.error('     (IP addresses or none — an HTTP-referrer restriction blocks this)')
+      if (provider === 'geocoding') {
+        console.error('\nIf Places API (New) is already enabled, you can use it instead:')
+        console.error('  npm run seed -- --geocode --via-places')
+        console.error('It costs roughly six times as much per lookup (~$3.90 for 121')
+        console.error('customers rather than ~$0.60), so it is opt-in.')
+      }
       process.exit(1)
     }
   }

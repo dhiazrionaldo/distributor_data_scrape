@@ -202,6 +202,19 @@ The geocoder aborts on the **first** request when the fault is a project
 setting rather than an address, so a misconfigured key costs one request
 instead of one per customer.
 
+The two APIs are enabled independently, so a project can have Places working
+while Geocoding is still off. When that happens the customers can be placed
+through Places Text Search instead:
+
+```bash
+npm run seed -- --geocode --via-places
+```
+
+It resolves the same addresses but costs roughly **six times as much per
+lookup** (~$3.90 for 121 customers rather than ~$0.60) and reports no
+precision grade, so every hit is recorded as `approximate` and renders as a
+hollow ring. It is opt-in for that reason — never a silent fallback.
+
 ## Known limitations
 
 - **`kind` is a heuristic.** Distributor versus processor is inferred from the

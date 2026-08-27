@@ -4,6 +4,19 @@ import type { GeocodeStatus } from '@/lib/zonasi/types'
 import type { RawCustomer } from './customers'
 
 const ENDPOINT = 'https://maps.googleapis.com/maps/api/geocode/json'
+const PLACES_ENDPOINT = 'https://places.googleapis.com/v1/places:searchText'
+
+/**
+ * Which Google product resolves an address to coordinates.
+ *
+ * 'geocoding' is the right default: purpose-built and roughly $5 per 1,000.
+ * 'places' exists because the two APIs are enabled independently on a Google
+ * Cloud project, and a project can have Places switched on while Geocoding is
+ * still off. Places Text Search resolves the same addresses at roughly $32 per
+ * 1,000 — about six times the price — so it is opt-in, never a silent
+ * fallback. Spending six times more is the operator's call to make.
+ */
+export type GeocodeProvider = 'geocoding' | 'places'
 
 /**
  * The account or key is wrong, not the address.
@@ -81,26 +94,79 @@ export async function geocodeOne(
   }
 }
 
+/**
+ * Resolve an address through Places Text Search.
+ *
+ * Places returns a matched establishment rather than an interpolated street
+ * position, which for a company address is often the better answer — but it
+ * reports no precision grade, so every hit is recorded as 'approximate' and
+ * renders as a hollow ring. Claiming rooftop accuracy we cannot verify would
+ * be worse than admitting the imprecision.
+ */
+export async function geocodeOneViaPlaces(
+  query: string,
+  apiKey: string,
+): Promise<{ lat: number; lng: number; status: GeocodeStatus } | null> {
+  try {
+    const res = await fetch(PLACES_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'places.location',
+      },
+      body: JSON.stringify({
+        textQuery: query,
+        languageCode: 'id',
+        regionCode: 'ID',
+        maxResultCount: 1,
+      }),
+    })
+
+    const body = (await res.json()) as {
+      places?: { location?: { latitude: number; longitude: number } }[]
+      error?: { status?: string; message?: string }
+    }
+
+    if (!res.ok) {
+      // Same rule as the Geocoding path: a project or key fault is identical
+      // on every row, so it aborts rather than looking like 121 bad addresses.
+      throw new GeocodeConfigError(
+        body.error?.status ?? String(res.status),
+        body.error?.message,
+      )
+    }
+
+    const loc = body.places?.[0]?.location
+    if (!loc) return null
+    return { lat: loc.latitude, lng: loc.longitude, status: 'approximate' }
+  } catch (err) {
+    if (err instanceof GeocodeConfigError) throw err
+    return null
+  }
+}
+
 export async function geocodeCustomers(
   db: DatabaseSync,
   apiKey: string,
-  opts: { onlyMissing?: boolean; delayMs?: number } = {},
+  opts: { onlyMissing?: boolean; delayMs?: number; provider?: GeocodeProvider } = {},
 ): Promise<{ exact: number; approximate: number; cityCentroid: number; failed: number }> {
   const onlyMissing = opts.onlyMissing ?? true
   const delay = opts.delayMs ?? 60
+  const lookup = opts.provider === 'places' ? geocodeOneViaPlaces : geocodeOne
 
   const tally = { exact: 0, approximate: 0, cityCentroid: 0, failed: 0 }
 
   for (const c of listCustomers(db)) {
     if (onlyMissing && c.lat !== null && c.geocodeStatus !== 'failed') continue
 
-    let result = await geocodeOne(buildAddressQuery(c), apiKey)
+    let result = await lookup(buildAddressQuery(c), apiKey)
     let status: GeocodeStatus = result?.status ?? 'failed'
 
     // Fall back to the city alone. A city centroid is honest imprecision;
     // dropping the customer from the map is not.
     if (!result) {
-      result = await geocodeOne(`${c.city}, Indonesia`, apiKey)
+      result = await lookup(`${c.city}, Indonesia`, apiKey)
       if (result) status = 'city_centroid'
     }
 
