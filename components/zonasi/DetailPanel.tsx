@@ -1,5 +1,7 @@
 'use client'
 
+import { MapPin } from 'lucide-react'
+import { googleMapsUrl } from '@/lib/zonasi/client/mapsUrl'
 import type { Marker, AreaSummary } from '@/lib/zonasi/query/summarize'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import type { Area } from '@/lib/zonasi/types'
@@ -133,16 +135,29 @@ function MarkerDetail({ marker }: { marker: Marker }) {
         <Field label="Kategori sumber" value={marker.rawTypes.join(', ')} />
       )}
 
-      {marker.website && (
+      <div className="mt-1 flex flex-wrap gap-2">
         <a
-          href={marker.website}
+          href={googleMapsUrl(marker)}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm"
+          className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          style={{ background: 'var(--color-primary)' }}
         >
-          Buka situs
+          <MapPin aria-hidden className="h-4 w-4" />
+          Buka di Google Maps
         </a>
-      )}
+
+        {marker.website && (
+          <a
+            href={marker.website}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm hover:bg-muted"
+          >
+            Buka situs
+          </a>
+        )}
+      </div>
     </div>
   )
 }

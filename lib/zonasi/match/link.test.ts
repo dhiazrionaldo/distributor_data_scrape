@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { tokenSetScore, findMatch, AUTO_THRESHOLD, REVIEW_THRESHOLD } from './link'
+import {
+  tokenSetScore, findMatch, metresBetween,
+  AUTO_THRESHOLD, REVIEW_THRESHOLD,
+} from './link'
 import { normalizeCompanyName } from '@/lib/zonasi/ingest/customers'
 
 const n = normalizeCompanyName
@@ -104,5 +107,99 @@ describe('findMatch', () => {
 
   it('keeps thresholds ordered', () => {
     expect(REVIEW_THRESHOLD).toBeLessThan(AUTO_THRESHOLD)
+  })
+})
+
+describe('same-site proximity', () => {
+  const JKT = 'dki-jakarta'
+  // The real pair the audit found: 0.17 on names, identical coordinates.
+  const mgf = {
+    id: 1, nameNorm: 'MULIAGLASS DIVISI SAFETY GLASS', provinceCode: JKT,
+    lat: -6.30586, lng: 107.1373,
+  }
+
+  it('scores the real pair far below the review threshold on names alone', () => {
+    expect(tokenSetScore('MULIAGLASS CONTAINER DIV', mgf.nameNorm))
+      .toBeLessThan(REVIEW_THRESHOLD)
+  })
+
+  it('still surfaces it for review when the coordinates coincide', () => {
+    const m = findMatch(
+      { nameNorm: 'MULIAGLASS CONTAINER DIV', provinceCode: JKT, lat: -6.30586, lng: 107.1373 },
+      [mgf],
+    )
+    expect(m?.status).toBe('review')
+    expect(m?.customerId).toBe(1)
+  })
+
+  it('never auto-links on proximity alone — a human decides', () => {
+    const m = findMatch(
+      { nameNorm: 'SOMETHING ELSE ENTIRELY', provinceCode: JKT, lat: -6.30586, lng: 107.1373 },
+      [mgf],
+    )
+    expect(m?.status).toBe('review')
+    expect(m?.status).not.toBe('auto')
+  })
+
+  it('leaves a strong name match on auto', () => {
+    const m = findMatch(
+      { nameNorm: 'MULIAGLASS DIVISI SAFETY GLASS', provinceCode: JKT, lat: -6.30586, lng: 107.1373 },
+      [mgf],
+    )
+    expect(m?.status).toBe('auto')
+  })
+
+  it('ignores a customer a few hundred metres away', () => {
+    // ~500m north: a different business on a different plot.
+    const m = findMatch(
+      { nameNorm: 'MULIAGLASS CONTAINER DIV', provinceCode: JKT, lat: -6.30136, lng: 107.1373 },
+      [mgf],
+    )
+    expect(m).toBeNull()
+  })
+
+  it('prefers the co-located customer over a better-named distant one', () => {
+    const distant = {
+      id: 2, nameNorm: 'MULIAGLASS CONTAINER DIVISION', provinceCode: JKT,
+      lat: -6.9, lng: 107.6,
+    }
+    const m = findMatch(
+      { nameNorm: 'MULIAGLASS CONTAINER DIV', provinceCode: JKT, lat: -6.30586, lng: 107.1373 },
+      [distant, mgf],
+    )
+    expect(m?.customerId).toBe(mgf.id)
+  })
+
+  it('behaves exactly as before when coordinates are absent', () => {
+    const m = findMatch(
+      { nameNorm: 'MULIAGLASS CONTAINER DIV', provinceCode: JKT },
+      [{ id: 1, nameNorm: mgf.nameNorm, provinceCode: JKT }],
+    )
+    expect(m).toBeNull()
+  })
+
+  it('never crosses a province boundary, however close the points', () => {
+    const m = findMatch(
+      { nameNorm: 'MULIAGLASS CONTAINER DIV', provinceCode: 'jawa-barat', lat: -6.30586, lng: 107.1373 },
+      [mgf],
+    )
+    expect(m).toBeNull()
+  })
+})
+
+describe('metresBetween', () => {
+  it('returns zero for identical points', () => {
+    expect(metresBetween(-6.2, 106.8, -6.2, 106.8)).toBe(0)
+  })
+
+  it('measures a known short distance', () => {
+    // 0.001 degrees of latitude is about 111 metres.
+    expect(metresBetween(-6.2, 106.8, -6.201, 106.8)).toBeCloseTo(110.6, 0)
+  })
+
+  it('is symmetric enough at this scale', () => {
+    const a = metresBetween(-6.2, 106.8, -6.21, 106.81)
+    const b = metresBetween(-6.21, 106.81, -6.2, 106.8)
+    expect(Math.abs(a - b)).toBeLessThan(1)
   })
 })

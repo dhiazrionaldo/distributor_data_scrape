@@ -86,6 +86,9 @@ export async function runScrape(
   try {
     const customers = listCustomers(db).map((c) => ({
       id: c.id, nameNorm: c.nameNorm, provinceCode: c.provinceCode,
+      // Coordinates let a co-located pair reach the review queue even when
+      // the two names share almost no tokens.
+      lat: c.lat, lng: c.lng,
     }))
 
     for (const q of plan) {
