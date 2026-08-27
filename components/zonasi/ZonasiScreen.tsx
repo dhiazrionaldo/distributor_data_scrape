@@ -1,9 +1,14 @@
 'use client'
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
+import { useSearchParams } from 'next/navigation'
 import { useZones, useZonasiState } from '@/lib/zonasi/client/useZones'
-import type { ZonesPayload } from '@/lib/zonasi/query/zones'
+import { readDrill } from '@/lib/zonasi/client/useDrillDown'
+import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
+import { summarize } from '@/lib/zonasi/query/summarize'
+import type { ZonesPayload } from '@/lib/zonasi/query/summarize'
+import type { Area } from '@/lib/zonasi/types'
 import { ZonaMap } from './ZonaMap'
 import { FilterRail } from './FilterRail'
 import { DetailPanel } from './DetailPanel'
@@ -34,19 +39,34 @@ function relativeTime(iso: string | null): string {
 function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
   const { data, loading, error, refresh } = useZones(initialData)
   const { filters, selection, patch } = useZonasiState()
+  const params = useSearchParams()
   const [mode, setMode] = useState<MapMode>('zona')
   const [reviewOpen, setReviewOpen] = useState(false)
+
+  const drill = useMemo(() => readDrill(params), [params])
 
   const visibleMarkers = useMemo(() => {
     const q = filters.query.trim().toLowerCase()
     return data.markers.filter((m) => {
       if (m.kind === 'customer' && !filters.customer) return false
       if (m.kind === 'prospect' && !filters.prospect) return false
-      if (filters.province && m.provinceCode !== filters.province) return false
       if (q && !m.name.toLowerCase().includes(q)) return false
       return true
     })
   }, [data, filters])
+
+  // Markers inside the area currently on screen. Deeper levels are summarised
+  // from the same array the payload already shipped — no round trip.
+  const scopedMarkers = useMemo(() => {
+    if (drill.areaCode === null) return visibleMarkers
+    const key = drill.level === 'kabupaten' ? 'provinceCode' : 'kabCode'
+    return visibleMarkers.filter((m) => m[key] === drill.areaCode)
+  }, [visibleMarkers, drill])
+
+  const areas = useMemo(
+    () => summarize(scopedMarkers, drill.level, drill.areaCode),
+    [scopedMarkers, drill],
+  )
 
   const selectedMarker = useMemo(
     () =>
@@ -56,42 +76,56 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
     [data, selection],
   )
 
-  const selectedProvince = useMemo(
+  const selectedArea = useMemo(
     () =>
-      selection?.kind === 'province'
-        ? data.provinces.find((p) => p.code === selection.id) ?? null
+      selection?.kind === 'area'
+        ? areas.find((a) => a.code === selection.id) ?? null
         : null,
-    [data, selection],
+    [areas, selection],
   )
 
-  const provinceMarkers = useMemo(
-    () =>
-      selectedProvince
-        ? visibleMarkers.filter((m) => m.provinceCode === selectedProvince.code)
-        : [],
-    [visibleMarkers, selectedProvince],
-  )
+  const areaMarkers = useMemo(() => {
+    if (!selectedArea) return []
+    const key =
+      selectedArea.level === 'province' ? 'provinceCode'
+        : selectedArea.level === 'kabupaten' ? 'kabCode' : 'kecCode'
+    return scopedMarkers.filter((m) => m[key] === selectedArea.code)
+  }, [scopedMarkers, selectedArea])
 
   const reviewItems = useMemo(
     () => data.markers.filter((m) => m.needsReview),
     [data],
   )
 
-  // Escape steps back one level at a time: marker, then province, then national.
+  const onDrill = useCallback((area: Area | null) => {
+    setReviewOpen(false)
+    if (!area) {
+      patch({ level: null, area: null, sel: null }, 'push')
+      return
+    }
+    const next = childLevel(area.level)
+    if (!next) return
+    patch({ level: next, area: area.code, sel: null }, 'push')
+  }, [patch])
+
+  // Escape climbs one level at a time: review panel, then marker, then one
+  // step up the drill-down.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key !== 'Escape') return
       if (reviewOpen) {
         setReviewOpen(false)
-      } else if (selection?.kind === 'marker' && filters.province) {
-        patch({ sel: `province:${filters.province}` })
+      } else if (selection?.kind === 'marker') {
+        patch({ sel: null })
+      } else if (drill.trail.length > 0) {
+        onDrill(drill.trail[drill.trail.length - 2] ?? null)
       } else if (selection) {
-        patch({ sel: null, prov: null })
+        patch({ sel: null })
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selection, filters.province, patch, reviewOpen])
+  }, [selection, patch, reviewOpen, drill, onDrill])
 
   if (error) {
     return (
@@ -148,12 +182,13 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
         <aside className="min-h-0 overflow-y-auto border-r border-border bg-sidebar p-4">
           <FilterRail
             data={data}
+            areas={areas}
+            level={drill.level}
             filters={filters}
             reviewOpen={reviewOpen}
             onToggle={(key, on) => patch({ [key]: on ? null : '0' })}
-            onProvince={(code) =>
-              patch({ prov: code, sel: code ? `province:${code}` : null })
-            }
+            onArea={(code) => onDrill(code ? areaByCode(code) : null)}
+            onWhitespace={(on) => patch({ ws: on ? '1' : null })}
             onOpenReview={() => setReviewOpen((v) => !v)}
           />
         </aside>
@@ -161,20 +196,20 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
         <main className="relative min-h-0 bg-background">
           {mode === 'zona' ? (
             <ZonaMap
-              provinces={data.provinces}
-              markers={visibleMarkers}
+              areas={areas}
+              markers={scopedMarkers}
+              drill={drill}
               selection={selection}
+              whitespaceOnly={filters.whitespaceOnly}
               onSelect={(s) => {
                 setReviewOpen(false)
-                patch({
-                  sel: s ? `${s.kind}:${s.id}` : null,
-                  prov: s?.kind === 'province' ? s.id : filters.province,
-                })
+                patch({ sel: s ? `${s.kind}:${s.id}` : null })
               }}
+              onDrill={onDrill}
             />
           ) : (
             <PetaMap
-              markers={visibleMarkers}
+              markers={scopedMarkers}
               selection={selection}
               onSelect={(s) => {
                 setReviewOpen(false)
@@ -191,9 +226,10 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
           ) : (
             <DetailPanel
               marker={selectedMarker}
-              province={selectedProvince}
-              provinceMarkers={provinceMarkers}
+              area={selectedArea}
+              areaMarkers={areaMarkers}
               onSelectMarker={(id) => patch({ sel: `marker:${id}` })}
+              onDrill={onDrill}
             />
           )}
         </aside>

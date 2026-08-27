@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import type { Marker } from '@/lib/zonasi/query/zones'
+import type { Marker } from '@/lib/zonasi/query/summarize'
 
 export function ReviewQueue({
   items, onDecided,

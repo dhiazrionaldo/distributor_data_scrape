@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
-import type { ZonesPayload } from '@/lib/zonasi/query/zones'
+import type { ZonesPayload } from '@/lib/zonasi/query/summarize'
 import type { PlaceKind } from '@/lib/zonasi/types'
 
 /**

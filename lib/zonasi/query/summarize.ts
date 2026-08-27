@@ -1,0 +1,116 @@
+/**
+ * Marker and area shapes, and the aggregation over them.
+ *
+ * Deliberately free of any database import. The client summarises deeper
+ * levels from the payload it already has, so this module is bundled for the
+ * browser — pulling in db/repository would drag node:sqlite into the client
+ * chunk and fail the build.
+ */
+import { childrenOf } from '@/lib/zonasi/geo/areas'
+import { binFor } from './bins'
+// Type-only, so it is erased at compile time and never pulls node:sqlite in.
+import type { RunRow } from '@/lib/zonasi/db/repository'
+import type { AreaLevel, LocatedKind, PlaceKind, ProvinceCode } from '@/lib/zonasi/types'
+
+export interface Marker {
+  id: string
+  kind: 'customer' | 'prospect'
+  name: string
+  lat: number
+  lng: number
+  provinceCode: ProvinceCode
+  kabCode: string | null
+  kecCode: string | null
+  located: LocatedKind
+  city: string | null
+  source: 'place' | 'customer'
+  placeId: string | null
+  customerId: number | null
+  customerCode: string | null
+  placeKind: PlaceKind | null
+  address: string | null
+  phone: string | null
+  website: string | null
+  rating: number | null
+  ratingCount: number | null
+  rawTypes: string[]
+  approximate: boolean
+  needsReview: boolean
+}
+
+export interface AreaSummary {
+  code: string
+  level: AreaLevel
+  name: string
+  customers: number
+  prospects: number
+  /** Shade index 0–5, driven by prospects. See ./bins. */
+  bin: number
+  /** Prospects but no customers: proven demand, no MGF presence. */
+  whitespace: boolean
+}
+
+export interface UnplacedCustomer {
+  id: number
+  code: string
+  name: string
+  city: string
+  provinceCode: ProvinceCode
+}
+
+export interface ZonesPayload {
+  provinces: AreaSummary[]
+  markers: Marker[]
+  reviewCount: number
+  /** Provinces with prospects and no customers, for the filter rail. */
+  whitespaceCount: number
+  unplacedCustomers: UnplacedCustomer[]
+  lastRun: RunRow | null
+}
+
+const CODE_OF: Record<AreaLevel, (m: Marker) => string | null> = {
+  province: (m) => m.provinceCode,
+  kabupaten: (m) => m.kabCode,
+  kecamatan: (m) => m.kecCode,
+}
+
+/**
+ * Roll markers up to every child of `parentCode`, at `level`.
+ *
+ * `childrenOf(null)` returns the 38 provinces, so the national view is just
+ * the `parentCode === null` case — no special path. Empty areas are returned
+ * too: an area with no prospects is information, not absence of data.
+ */
+export function summarize(
+  markers: Marker[],
+  level: AreaLevel,
+  parentCode: string | null,
+): AreaSummary[] {
+  const key = CODE_OF[level]
+  const counts = new Map<string, { customers: number; prospects: number }>()
+
+  for (const m of markers) {
+    // A marker no polygon claimed cannot inflate or deflate a territory.
+    if (m.located === 'none') continue
+    const code = key(m)
+    if (!code) continue
+    const c = counts.get(code) ?? { customers: 0, prospects: 0 }
+    if (m.kind === 'customer') c.customers++
+    else c.prospects++
+    counts.set(code, c)
+  }
+
+  return childrenOf(parentCode).map((area) => {
+    const c = counts.get(area.code) ?? { customers: 0, prospects: 0 }
+    return {
+      code: area.code,
+      level: area.level,
+      name: area.name,
+      customers: c.customers,
+      prospects: c.prospects,
+      bin: binFor(level, c.prospects),
+      whitespace: c.prospects > 0 && c.customers === 0,
+    }
+  })
+}
+

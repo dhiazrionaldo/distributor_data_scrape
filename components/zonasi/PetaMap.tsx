@@ -2,7 +2,7 @@
 
 import { MapContainer, TileLayer, CircleMarker, Tooltip } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
-import type { Marker } from '@/lib/zonasi/query/zones'
+import type { Marker } from '@/lib/zonasi/query/summarize'
 import type { Selection } from '@/lib/zonasi/client/useZones'
 
 /**

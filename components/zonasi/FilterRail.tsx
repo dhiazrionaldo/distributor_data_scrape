@@ -1,26 +1,46 @@
 'use client'
 
-import type { ZonesPayload } from '@/lib/zonasi/query/zones'
+import type { AreaSummary, ZonesPayload } from '@/lib/zonasi/query/summarize'
 import type { Filters } from '@/lib/zonasi/client/useZones'
+import { binLabels } from '@/lib/zonasi/query/bins'
+import { childLevel } from '@/lib/zonasi/geo/areas'
+import type { AreaLevel } from '@/lib/zonasi/types'
 
 const nf = new Intl.NumberFormat('id-ID')
 
+const LEVEL_NOUN: Record<AreaLevel, string> = {
+  province: 'Provinsi',
+  kabupaten: 'Kabupaten/Kota',
+  kecamatan: 'Kecamatan',
+}
+
 interface Props {
   data: ZonesPayload
+  /** Areas at the level currently on screen. */
+  areas: AreaSummary[]
+  level: AreaLevel
   filters: Filters
   reviewOpen: boolean
   onToggle: (key: 'cust' | 'pros', on: boolean) => void
-  onProvince: (code: string | null) => void
+  onArea: (code: string | null) => void
+  onWhitespace: (on: boolean) => void
   onOpenReview: () => void
 }
 
 export function FilterRail({
-  data, filters, reviewOpen, onToggle, onProvince, onOpenReview,
+  data, areas, level, filters, reviewOpen,
+  onToggle, onArea, onWhitespace, onOpenReview,
 }: Props) {
   // Counts always reflect the full dataset so the two stay comparable when
   // one category is switched off.
   const customers = data.markers.filter((m) => m.kind === 'customer').length
   const prospects = data.markers.filter((m) => m.kind === 'prospect').length
+
+  // Whitespace is counted at the level on screen, never the payload's
+  // province figure — below the national view those differ.
+  const whitespaceCount = areas.filter((a) => a.whitespace).length
+  const labels = binLabels(level)
+  const canDrill = childLevel(level) !== null
 
   return (
     <div className="flex flex-col gap-5">
@@ -46,36 +66,67 @@ export function FilterRail({
 
       <section>
         <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Kepadatan zona
+          Prospek belum digarap
         </h2>
         <div className="flex items-center gap-1">
-          {[0, 1, 2, 3, 4, 5].map((b) => (
+          {labels.map((label, b) => (
             <div
-              key={b}
+              key={label}
+              title={label}
+              aria-label={`${label} prospek`}
               className="h-2.5 w-5 rounded-[2px] border border-border"
               style={{ background: `var(--color-zone-${b})` }}
             />
           ))}
         </div>
         <div className="mt-1 flex justify-between font-mono text-[10px] text-muted-foreground">
-          <span>0</span>
-          <span>50+</span>
+          <span>{labels[0]}</span>
+          <span>{labels[labels.length - 1]}</span>
         </div>
       </section>
 
+      <button
+        type="button"
+        onClick={() => onWhitespace(!filters.whitespaceOnly)}
+        aria-pressed={filters.whitespaceOnly}
+        className="flex h-9 w-full items-center gap-2 rounded-md px-3 text-sm"
+        style={{
+          borderColor: 'var(--color-marker-prospect)',
+          borderStyle: 'solid',
+          borderWidth: filters.whitespaceOnly ? 2 : 1,
+        }}
+      >
+        {/* A miniature of the map treatment, so the control and the thing it
+            filters look like each other. */}
+        <span
+          aria-hidden
+          className="h-3 w-4 shrink-0 rounded-[2px]"
+          style={{
+            background: 'var(--color-zone-2)',
+            boxShadow: 'inset 0 0 0 2px var(--color-marker-prospect)',
+          }}
+        />
+        Belum digarap
+        <span className="ml-auto font-mono">{nf.format(whitespaceCount)}</span>
+      </button>
+
       <section>
         <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Provinsi
+          {LEVEL_NOUN[level]}
         </h2>
         <select
-          value={filters.province ?? ''}
-          onChange={(e) => onProvince(e.target.value || null)}
-          className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
+          value=""
+          onChange={(e) => onArea(e.target.value || null)}
+          disabled={!canDrill}
+          aria-label={`Telusuri ${LEVEL_NOUN[level].toLowerCase()}`}
+          className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm disabled:opacity-50"
         >
-          <option value="">Semua provinsi</option>
-          {data.provinces.map((p) => (
-            <option key={p.code} value={p.code}>
-              {p.name} ({nf.format(p.customers + p.prospects)})
+          <option value="">
+            {canDrill ? `Telusuri ${LEVEL_NOUN[level].toLowerCase()}…` : 'Wilayah terkecil'}
+          </option>
+          {areas.map((a) => (
+            <option key={a.code} value={a.code}>
+              {a.name} ({nf.format(a.prospects)} prospek)
             </option>
           ))}
         </select>

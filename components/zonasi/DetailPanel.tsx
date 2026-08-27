@@ -1,6 +1,8 @@
 'use client'
 
-import type { Marker, AreaSummary } from '@/lib/zonasi/query/zones'
+import type { Marker, AreaSummary } from '@/lib/zonasi/query/summarize'
+import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
+import type { Area } from '@/lib/zonasi/types'
 
 const nf = new Intl.NumberFormat('id-ID')
 const rf = new Intl.NumberFormat('id-ID', {
@@ -9,26 +11,28 @@ const rf = new Intl.NumberFormat('id-ID', {
 })
 
 export function DetailPanel({
-  marker, province, provinceMarkers, onSelectMarker,
+  marker, area, areaMarkers, onSelectMarker, onDrill,
 }: {
   marker: Marker | null
-  province: AreaSummary | null
-  provinceMarkers: Marker[]
+  area: AreaSummary | null
+  areaMarkers: Marker[]
   onSelectMarker: (id: string) => void
+  onDrill: (area: Area | null) => void
 }) {
   if (marker) return <MarkerDetail marker={marker} />
-  if (province) {
+  if (area) {
     return (
-      <ProvinceDetail
-        province={province}
-        markers={provinceMarkers}
+      <AreaDetail
+        area={area}
+        markers={areaMarkers}
         onSelectMarker={onSelectMarker}
+        onDrill={onDrill}
       />
     )
   }
   return (
     <p className="text-sm leading-relaxed text-muted-foreground">
-      Pilih provinsi atau lokasi pada peta untuk melihat detail.
+      Pilih wilayah atau lokasi pada peta untuk melihat detail.
     </p>
   )
 }
@@ -47,6 +51,17 @@ function Field({
       <div className={mono ? 'font-mono text-[13px]' : 'text-[13px]'}>{value}</div>
     </div>
   )
+}
+
+/** "Kota Bandung, Jawa Barat" — the administrative chain, from the index. */
+function regionLabel(marker: Marker): string | null {
+  const parts = [marker.kecCode, marker.kabCode]
+    .map((c) => (c ? areaByCode(c)?.name ?? null : null))
+    .filter(Boolean) as string[]
+  if (parts.length === 0) return null
+  return marker.located === 'nearest'
+    ? `${parts.join(', ')} (perkiraan wilayah terdekat)`
+    : parts.join(', ')
 }
 
 function MarkerDetail({ marker }: { marker: Marker }) {
@@ -81,7 +96,14 @@ function MarkerDetail({ marker }: { marker: Marker }) {
         </p>
       )}
 
+      {marker.located === 'none' && (
+        <p className="mb-3 text-[11px]" style={{ color: 'var(--color-warning)' }}>
+          Di luar batas wilayah — tidak dihitung dalam rekap wilayah.
+        </p>
+      )}
+
       <Field label="Alamat" value={marker.address} />
+      <Field label="Wilayah" value={regionLabel(marker)} />
       <Field label="Kota" value={marker.city} />
       <Field label="Kode pelanggan" value={marker.customerCode} mono />
       <Field label="Telepon" value={marker.phone} mono />
@@ -125,29 +147,54 @@ function MarkerDetail({ marker }: { marker: Marker }) {
   )
 }
 
-function ProvinceDetail({
-  province, markers, onSelectMarker,
+function AreaDetail({
+  area, markers, onSelectMarker, onDrill,
 }: {
-  province: AreaSummary
+  area: AreaSummary
   markers: Marker[]
   onSelectMarker: (id: string) => void
+  onDrill: (area: Area | null) => void
 }) {
-  const total = province.customers + province.prospects
-  const coverage = total === 0 ? 0 : Math.round((province.customers / total) * 100)
+  const total = area.customers + area.prospects
+  const coverage = total === 0 ? 0 : Math.round((area.customers / total) * 100)
+  const canDrill = childLevel(area.level) !== null
 
   return (
     <div>
-      <h2 className="mb-3 text-base font-semibold">{province.name}</h2>
+      <h2 className="mb-3 text-base font-semibold">{area.name}</h2>
 
+      {area.whitespace && (
+        <p
+          className="mb-3 rounded-md px-2 py-1.5 text-[12px]"
+          style={{
+            background: 'color-mix(in oklch, var(--color-marker-prospect) 10%, transparent)',
+            color: 'var(--color-marker-prospect)',
+          }}
+        >
+          {nf.format(area.prospects)} usaha kaca, belum ada pelanggan MGF.
+        </p>
+      )}
+
+      {/* Prospects lead, matching what the shading encodes. */}
       <div className="mb-4 grid grid-cols-3 gap-2 text-center">
-        <Stat label="Pelanggan" value={nf.format(province.customers)} />
-        <Stat label="Prospek" value={nf.format(province.prospects)} />
+        <Stat label="Prospek" value={nf.format(area.prospects)} />
+        <Stat label="Pelanggan" value={nf.format(area.customers)} />
         <Stat label="Cakupan" value={`${coverage}%`} />
       </div>
 
+      {canDrill && (
+        <button
+          type="button"
+          onClick={() => onDrill(areaByCode(area.code))}
+          className="mb-4 h-9 w-full rounded-md border border-border text-sm hover:bg-muted"
+        >
+          Telusuri {area.level === 'province' ? 'kabupaten/kota' : 'kecamatan'}
+        </button>
+      )}
+
       {markers.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Belum ada lokasi di provinsi ini.
+          Belum ada lokasi di wilayah ini.
         </p>
       ) : (
         <ul className="divide-y divide-border">

@@ -124,6 +124,11 @@
   --marker-halo-w: 2px;
   --province-stroke-w: 0.75px;
   --province-stroke-w-selected: 1.75px;
+  /* Whitespace: prospects but no customers. Violet already means prospect, so
+     a violet-ringed area reads as pure prospect territory without adding a
+     hue. Outline is a different channel from fill, so the signal survives
+     colour-vision deficiency on its own contrast budget. */
+  --area-stroke-w-whitespace: 2px;
 }
 
 .dark {

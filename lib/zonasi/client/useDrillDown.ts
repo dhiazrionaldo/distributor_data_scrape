@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FeatureCollection, Geometry } from 'geojson'
 import { areaByCode, ancestorsOf, childLevel } from '@/lib/zonasi/geo/areas'
 import type { Area, AreaLevel } from '@/lib/zonasi/types'
@@ -61,45 +61,59 @@ export function clearGeometryCache(): void {
   CACHE.clear()
 }
 
+interface Settled {
+  url: string
+  data?: Collection
+  error?: string
+}
+
+/**
+ * Fetch the geometry for one level, cached for the tab's lifetime.
+ *
+ * Everything that can be derived is derived rather than stored: a cache hit
+ * is read during render, and `loading` is a function of the other two. That
+ * leaves the effect with no synchronous setState — which is both what
+ * `react-hooks/set-state-in-effect` requires and the reason a cached level
+ * renders without a loading flash.
+ */
 export function useGeometry(level: AreaLevel, parentCode: string | null) {
   const url = geometryUrl(level, parentCode)
-  const [collection, setCollection] = useState<Collection | null>(
-    () => CACHE.get(url) ?? null,
-  )
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [settled, setSettled] = useState<Settled | null>(null)
   const active = useRef(url)
-
-  const load = useCallback(async (target: string) => {
-    const hit = CACHE.get(target)
-    if (hit) {
-      setCollection(hit)
-      setError(null)
-      return
-    }
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await fetch(target)
-      if (!res.ok) throw new Error(`gagal memuat wilayah (${res.status})`)
-      const json = (await res.json()) as Collection
-      CACHE.set(target, json)
-      // A slow fetch for a level the user has already left must not overwrite
-      // what is now on screen.
-      if (active.current === target) setCollection(json)
-    } catch (err) {
-      if (active.current === target) {
-        setError(err instanceof Error ? err.message : 'gagal memuat wilayah')
-      }
-    } finally {
-      if (active.current === target) setLoading(false)
-    }
-  }, [])
 
   useEffect(() => {
     active.current = url
-    void load(url)
-  }, [url, load])
+    if (CACHE.has(url)) return
+
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch(url)
+        if (!res.ok) throw new Error(`gagal memuat wilayah (${res.status})`)
+        const json = (await res.json()) as Collection
+        CACHE.set(url, json)
+        // A slow fetch for a level the user has already left must not
+        // overwrite what is now on screen.
+        if (!cancelled && active.current === url) setSettled({ url, data: json })
+      } catch (err) {
+        if (!cancelled && active.current === url) {
+          setSettled({
+            url,
+            error: err instanceof Error ? err.message : 'gagal memuat wilayah',
+          })
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [url])
+
+  const current = settled?.url === url ? settled : null
+  const collection = CACHE.get(url) ?? current?.data ?? null
+  const error = current?.error ?? null
+  const loading = collection === null && error === null
 
   return { collection, loading, error }
 }
