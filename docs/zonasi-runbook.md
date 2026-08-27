@@ -36,6 +36,82 @@ To place customers on the map you must geocode them. This costs money:
 npm run seed -- --geocode
 ```
 
+## Geo build
+
+The boundary files under `public/geo/` are **committed**, so an ordinary
+checkout never needs to run this. Re-run it only to refresh the source data or
+change the simplification level.
+
+```bash
+npm run build:geo
+```
+
+Requirements, beyond the usual install:
+
+- **7-Zip**, at `C:\Program Files\7-Zip\7z.exe` or as `7z` on PATH. The script
+  fails immediately, naming the tool and the download URL, if it is absent.
+- **283MB of download** on the first run — four split archives from
+  `Alf-Anas/batas-administrasi-indonesia` (branch `master`). Each part's size is
+  checked against the GitHub API before extraction, and a short download is
+  deleted rather than handed to 7-Zip.
+- **~10 minutes and about 1GB** of scratch space in `.geo-build/`, which is
+  git-ignored. Downloads and the simplified GeoJSON are cached there, so a
+  re-run after a failure resumes rather than re-downloading.
+
+What it writes:
+
+| Output | Contents |
+|---|---|
+| `public/geo/kab/{provinceSlug}.json` | 38 files, one per province, ~90KB each |
+| `public/geo/kec/{kabCode}.json` | 514 files, one per kabupaten/kota, ~40KB each |
+| `public/geo/index.json` | 7,819 areas — code, name, parent, bbox. No geometry. |
+
+Expected console output, and every number must match:
+
+```
+provinces: 38
+=== Kab_Kota ===
+  wrote 38 files to public\geo\kab
+=== Kecamatan ===
+  wrote 514 files to public\geo\kec
+  skipped 8 nameless placeholder features
+index.json: 7819 areas
+```
+
+If Kab_Kota writes **34** files rather than 38, a kabupaten's parent is being
+taken from `KODE_PROV` instead of the `PROVINSI` name — that column assigns
+code `91` to four different Papua provinces.
+
+The 8 skipped features are nameless placeholder slivers in the source kecamatan
+layer, a few hundred metres across; six of them hang off a `XX.--` parent that
+exists in no layer. Dropping them leaves exactly the 514 real kabupaten as
+kecamatan parents. `7,275 − 8 = 7,267`, and `38 + 514 + 7,267 = 7,819`.
+
+## Re-locating existing data
+
+`npm run seed` now also syncs the area vocabulary into the database and
+re-derives province, kabupaten and kecamatan for **every** point by
+point-in-polygon:
+
+```
+Sinkron 7.819 wilayah administratif.
+Pemetaan wilayah: 1.204 lokasi, 121 pelanggan · 1.290 tepat, 31 terdekat, 4 di luar wilayah.
+118 titik pindah provinsi (koreksi dari tebakan teks ke geometri).
+```
+
+**This rewrites `province_code`.** A scraped place used to inherit the province
+that was *searched*, so Bekasi businesses returned by a "DKI Jakarta" query were
+filed under Jakarta. The `pindah provinsi` line counts that correction — it is
+not data loss, but back up `data/zonasi.db` first if the numbers matter.
+
+Match decisions are never touched. `matches` is a separate table and the
+relocation does not write to it.
+
+If `di luar wilayah` exceeds roughly 5% of rows, stop and investigate: that
+points at a geometry problem, not at bad addresses. A `none` point still renders
+as a dot but is excluded from every area's counts, so it can neither inflate nor
+deflate a territory.
+
 ## Scraping — always dry-run first
 
 **`POST /api/scrape` defaults to a dry run and makes no network call.** It returns
@@ -103,6 +179,15 @@ A decision is permanent: the scraper writes only the `places` table, never
   (`ardian28/GeoJson-Indonesia-38-Provinsi`, MIT). It has all 38 post-2022
   provinces, but its `KODE_PROV` field is unreliable — it reuses code `91` for
   four Papua provinces — so the app keys on the province name slug instead.
+  It is used for **rendering the national view only**. Assignment works
+  bottom-up from the kabupaten layer, because the two sources' coastlines
+  disagree by a few hundred metres and testing them independently produced
+  points that were inside a province but inside none of its regencies.
+- **Kelurahan/desa is out of scope.** Kecamatan is the deepest level; the next
+  one down is roughly 83,000 units.
+- **Offshore points snap to the nearest area within 2km.** Distance is measured
+  to the polygon boundary, never the bounding box — an archipelagic province's
+  bbox is mostly open sea. Beyond 2km a point is `none`.
 - **Cost estimates use a hardcoded default price.** Google's pricing changes;
   set `PLACES_USD_PER_1000` to the current rate.
 
@@ -120,6 +205,8 @@ deleting if the data matters.
 ## Reference
 
 - Design spec: `docs/superpowers/specs/2026-08-26-peta-zonasi-design.md`
-- Implementation plan: `docs/superpowers/plans/2026-08-26-peta-zonasi.md`
+- Drill-down spec: `docs/superpowers/specs/2026-08-27-drill-down-design.md`
+- Implementation plans: `docs/superpowers/plans/2026-08-26-peta-zonasi.md`,
+  `docs/superpowers/plans/2026-08-27-drill-down.md`
 - Brand guidelines: `docs/brand-guidelines.md`
 - Component specs: `docs/design-specs.md`
