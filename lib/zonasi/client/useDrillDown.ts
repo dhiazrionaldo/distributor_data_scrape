@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FeatureCollection, Geometry } from 'geojson'
 import { areaByCode, ancestorsOf, childLevel } from '@/lib/zonasi/geo/areas'
 import type { Area, AreaLevel } from '@/lib/zonasi/types'
@@ -53,33 +53,50 @@ export type Collection = FeatureCollection<Geometry, Record<string, string>>
  * Module-level, not state: drilling back into a province already visited must
  * be instant, and boundary geometry is immutable, so there is nothing to
  * invalidate.
+ *
+ * It is read through useSyncExternalStore rather than during render, because
+ * it is an external store in the precise sense React means: the server has no
+ * access to it and can never agree with a warm client cache. Reading it
+ * directly in render produced a hydration mismatch on aria-busy the moment a
+ * soft navigation returned to an already-fetched level.
  */
 const CACHE = new Map<string, Collection>()
+const listeners = new Set<() => void>()
+
+function emit(): void {
+  for (const l of listeners) l()
+}
+
+function subscribe(cb: () => void): () => void {
+  listeners.add(cb)
+  return () => {
+    listeners.delete(cb)
+  }
+}
 
 /** Exposed for tests; not part of the component contract. */
 export function clearGeometryCache(): void {
   CACHE.clear()
-}
-
-interface Settled {
-  url: string
-  data?: Collection
-  error?: string
+  emit()
 }
 
 /**
  * Fetch the geometry for one level, cached for the tab's lifetime.
  *
- * Everything that can be derived is derived rather than stored: a cache hit
- * is read during render, and `loading` is a function of the other two. That
- * leaves the effect with no synchronous setState — which is both what
- * `react-hooks/set-state-in-effect` requires and the reason a cached level
- * renders without a loading flash.
+ * `loading` is derived rather than stored, and the effect contains no
+ * synchronous setState — which is what `react-hooks/set-state-in-effect`
+ * requires, and why an already-visited level renders with no loading flash.
  */
 export function useGeometry(level: AreaLevel, parentCode: string | null) {
   const url = geometryUrl(level, parentCode)
-  const [settled, setSettled] = useState<Settled | null>(null)
+  const [failure, setFailure] = useState<{ url: string; message: string } | null>(null)
   const active = useRef(url)
+
+  const collection = useSyncExternalStore(
+    subscribe,
+    () => CACHE.get(url) ?? null,
+    () => null, // The server has no cache and never will.
+  )
 
   useEffect(() => {
     active.current = url
@@ -90,16 +107,15 @@ export function useGeometry(level: AreaLevel, parentCode: string | null) {
       try {
         const res = await fetch(url)
         if (!res.ok) throw new Error(`gagal memuat wilayah (${res.status})`)
-        const json = (await res.json()) as Collection
-        CACHE.set(url, json)
+        CACHE.set(url, (await res.json()) as Collection)
         // A slow fetch for a level the user has already left must not
         // overwrite what is now on screen.
-        if (!cancelled && active.current === url) setSettled({ url, data: json })
+        if (!cancelled && active.current === url) emit()
       } catch (err) {
         if (!cancelled && active.current === url) {
-          setSettled({
+          setFailure({
             url,
-            error: err instanceof Error ? err.message : 'gagal memuat wilayah',
+            message: err instanceof Error ? err.message : 'gagal memuat wilayah',
           })
         }
       }
@@ -110,9 +126,7 @@ export function useGeometry(level: AreaLevel, parentCode: string | null) {
     }
   }, [url])
 
-  const current = settled?.url === url ? settled : null
-  const collection = CACHE.get(url) ?? current?.data ?? null
-  const error = current?.error ?? null
+  const error = failure?.url === url ? failure.message : null
   const loading = collection === null && error === null
 
   return { collection, loading, error }

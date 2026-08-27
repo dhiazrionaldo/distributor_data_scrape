@@ -78,6 +78,17 @@ provinces: 38
 index.json: 7819 areas
 ```
 
+The build also **rewinds** every polygon. Shapefiles wind exterior rings the
+ESRI way (clockwise); d3-geo reads GeoJSON as spherical geometry, where that
+means "the whole globe except this shape". One mis-wound polygon reports an
+area of 4π steradians, blows the collection's bounds up to the entire earth and
+collapses `fitExtent` onto its clip square — the map renders as a grey
+rectangle with no coastlines. The rewind is idempotent and covers the province
+file too, which shipped inside-out.
+
+Turf's point-in-polygon is planar and ignores winding, so this never affected
+`locate()`; only rendering. `lib/zonasi/geo/assets.test.ts` guards it.
+
 If Kab_Kota writes **34** files rather than 38, a kabupaten's parent is being
 taken from `KODE_PROV` instead of the `PROVINSI` name — that column assigns
 code `91` to four different Papua provinces.

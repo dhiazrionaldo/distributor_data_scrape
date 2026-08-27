@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import type { Feature, FeatureCollection, Geometry } from 'geojson'
-import { slugifyName, bboxOf, findSevenZip } from './lib/geoBuild'
+import { slugifyName, bboxOf, findSevenZip, rewind } from './lib/geoBuild'
 
 const ROOT = process.cwd()
 const WORK = path.join(ROOT, '.geo-build')
@@ -89,8 +89,20 @@ async function main(): Promise<void> {
 
   const areas: Record<string, unknown>[] = []
 
-  // Provinces come from the file already in the repo.
-  const provinces = readCollection(path.join(OUT, 'indonesia-provinces.json'))
+  // Provinces come from the file already in the repo. It is shapefile-derived
+  // like the other layers, so it needs the same rewind, and is written back in
+  // place — the operation is idempotent.
+  const provinceFile = path.join(OUT, 'indonesia-provinces.json')
+  const provinces = readCollection(provinceFile)
+  let rewound = 0
+  for (const f of provinces.features) {
+    const fixed = rewind(f.geometry)
+    if (fixed !== f.geometry) rewound++
+    f.geometry = fixed
+  }
+  fs.writeFileSync(provinceFile, JSON.stringify(provinces))
+  if (rewound) console.log(`  rewound ${rewound} province polygons`)
+
   for (const f of provinces.features) {
     const name = f.properties.PROVINSI
     areas.push({
@@ -181,7 +193,9 @@ async function main(): Promise<void> {
       if (!groups.has(parentCode)) groups.set(parentCode, [])
       groups.get(parentCode)!.push({
         type: 'Feature',
-        geometry: f.geometry,
+        // Shapefile winding is inside-out for d3's spherical geometry. Without
+        // this the projection collapses and the map renders as a grey box.
+        geometry: rewind(f.geometry),
         properties: { code, name, parentCode },
       })
     }
