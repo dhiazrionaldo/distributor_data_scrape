@@ -5,6 +5,7 @@ import {
   upsertPlaces, listPlaces, putMatch, listMatches,
   startRun, finishRun, latestRun,
   markProvinceScraped, staleProvinces, ScrapeInProgressError,
+  syncAreas, listAreas, setCustomerLocation, setPlaceLocation,
 } from './repository'
 import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
 
@@ -149,5 +150,74 @@ describe('province staleness', () => {
     expect(staleProvinces(db, 7)).toEqual(
       expect.arrayContaining([JKT, JABAR, JATIM]),
     )
+  })
+})
+
+describe('areas', () => {
+  it('syncs the full area vocabulary', () => {
+    expect(syncAreas(db)).toBe(7819)
+    expect(listAreas(db)).toHaveLength(7819)
+  })
+
+  it('is idempotent', () => {
+    syncAreas(db)
+    syncAreas(db)
+    expect(listAreas(db)).toHaveLength(7819)
+  })
+
+  it('round-trips the bbox', () => {
+    syncAreas(db)
+    const jabar = listAreas(db).find((a) => a.code === JABAR)!
+    expect(jabar.bbox).toHaveLength(4)
+    expect(jabar.bbox[0]).toBeLessThan(jabar.bbox[2])
+    expect(jabar.bbox[1]).toBeLessThan(jabar.bbox[3])
+  })
+})
+
+describe('marker location', () => {
+  const bekasi = {
+    provinceCode: JABAR, kabCode: '32.16', kecCode: '32.16.05',
+    located: 'exact' as const,
+  }
+
+  const placeAt = (id: string) => ({
+    placeId: id, name: 'X', nameNorm: 'X', address: null, city: null,
+    provinceCode: JKT, lat: -6.2, lng: 106.8, phone: null, website: null,
+    rating: null, ratingCount: null, rawTypes: [], kind: 'unknown' as const,
+  })
+
+  it('defaults a customer to none', () => {
+    upsertCustomers(db, [customer('C1')])
+    expect(listCustomers(db)[0].located).toBe('none')
+    expect(listCustomers(db)[0].kabCode).toBeNull()
+  })
+
+  it('stores a customer location', () => {
+    upsertCustomers(db, [customer('C1')])
+    setCustomerLocation(db, 'C1', bekasi)
+    const c = listCustomers(db)[0]
+    expect(c.provinceCode).toBe(JABAR)
+    expect(c.kabCode).toBe('32.16')
+    expect(c.kecCode).toBe('32.16.05')
+    expect(c.located).toBe('exact')
+  })
+
+  it('stores a place location and survives re-upsert', () => {
+    upsertPlaces(db, [placeAt('p1')])
+    setPlaceLocation(db, 'p1', bekasi)
+    upsertPlaces(db, [placeAt('p1')])
+    // Re-scraping must not wipe a computed location.
+    expect(listPlaces(db)[0].kabCode).toBe('32.16')
+    expect(listPlaces(db)[0].located).toBe('exact')
+  })
+
+  it('keeps the existing province when the point is outside every polygon', () => {
+    upsertPlaces(db, [placeAt('p1')])
+    setPlaceLocation(db, 'p1', {
+      provinceCode: null, kabCode: null, kecCode: null, located: 'none',
+    })
+    const p = listPlaces(db)[0]
+    expect(p.provinceCode).toBe(JKT)
+    expect(p.located).toBe('none')
   })
 })

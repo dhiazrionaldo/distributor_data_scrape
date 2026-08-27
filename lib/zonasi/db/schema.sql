@@ -60,3 +60,18 @@ CREATE TABLE IF NOT EXISTS province_state (
   province_code   TEXT PRIMARY KEY,
   last_scraped_at TEXT
 );
+
+-- Administrative vocabulary, synced from public/geo/index.json by syncAreas().
+-- Province codes are name slugs; kabupaten/kecamatan use the official numeric
+-- codes, which are unique. See lib/zonasi/provinces.ts for why the province
+-- level cannot use KODE_PROV.
+CREATE TABLE IF NOT EXISTS areas (
+  code        TEXT PRIMARY KEY,
+  level       TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  parent_code TEXT,
+  bbox_w REAL NOT NULL, bbox_s REAL NOT NULL,
+  bbox_e REAL NOT NULL, bbox_n REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_areas_parent ON areas(parent_code);
+CREATE INDEX IF NOT EXISTS idx_areas_level  ON areas(level);

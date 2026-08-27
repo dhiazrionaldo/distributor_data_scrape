@@ -2,7 +2,11 @@ import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
 import { allProvinces } from '@/lib/zonasi/provinces'
-import type { GeocodeStatus, MatchStatus, PlaceKind, ProvinceCode } from '@/lib/zonasi/types'
+import { allAreas } from '@/lib/zonasi/geo/areas'
+import type {
+  Area, GeocodeStatus, LocatedKind, MatchStatus, PlaceKind, ProvinceCode,
+} from '@/lib/zonasi/types'
+import type { Located } from '@/lib/zonasi/geo/locate'
 import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
 
 export class ScrapeInProgressError extends Error {
@@ -17,6 +21,9 @@ export interface CustomerRow extends RawCustomer {
   lat: number | null
   lng: number | null
   geocodeStatus: GeocodeStatus
+  kabCode: string | null
+  kecCode: string | null
+  located: LocatedKind
 }
 
 export interface PlaceInput {
@@ -36,10 +43,17 @@ export interface PlaceInput {
   kind: PlaceKind
 }
 
+/**
+ * The stored shape. The three location fields are absent from PlaceInput on
+ * purpose: they are computed from geometry, never supplied by the scraper.
+ */
 export interface PlaceRow extends PlaceInput {
   id: number
   firstSeenAt: string
   lastSeenAt: string
+  kabCode: string | null
+  kecCode: string | null
+  located: LocatedKind
 }
 
 export interface MatchInput {
@@ -80,6 +94,71 @@ export function migrate(db: DatabaseSync): void {
     'utf-8',
   )
   db.exec(sql)
+  migrateLocationColumns(db)
+}
+
+/** node:sqlite has no ADD COLUMN IF NOT EXISTS; check the table info first. */
+function ensureColumn(
+  db: DatabaseSync, table: string, column: string, ddl: string,
+): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Record<string, unknown>[]
+  if (cols.some((c) => String(c.name) === column)) return
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`)
+}
+
+export function migrateLocationColumns(db: DatabaseSync): void {
+  for (const table of ['customers', 'places']) {
+    ensureColumn(db, table, 'kab_code', 'TEXT')
+    ensureColumn(db, table, 'kec_code', 'TEXT')
+    ensureColumn(db, table, 'located', "TEXT NOT NULL DEFAULT 'none'")
+  }
+}
+
+export function syncAreas(db: DatabaseSync): number {
+  const stmt = db.prepare(`
+    INSERT INTO areas (code, level, name, parent_code, bbox_w, bbox_s, bbox_e, bbox_n)
+    VALUES (?,?,?,?,?,?,?,?)
+    ON CONFLICT(code) DO UPDATE SET
+      level=excluded.level, name=excluded.name, parent_code=excluded.parent_code,
+      bbox_w=excluded.bbox_w, bbox_s=excluded.bbox_s,
+      bbox_e=excluded.bbox_e, bbox_n=excluded.bbox_n
+  `)
+  let n = 0
+  for (const a of allAreas()) {
+    stmt.run(a.code, a.level, a.name, a.parentCode,
+             a.bbox[0], a.bbox[1], a.bbox[2], a.bbox[3])
+    n++
+  }
+  return n
+}
+
+export function listAreas(db: DatabaseSync): Area[] {
+  const rows = db.prepare('SELECT * FROM areas').all() as Record<string, unknown>[]
+  return rows.map((r) => ({
+    code: String(r.code),
+    level: String(r.level) as Area['level'],
+    name: String(r.name),
+    parentCode: (r.parent_code as string) ?? null,
+    bbox: [Number(r.bbox_w), Number(r.bbox_s), Number(r.bbox_e), Number(r.bbox_n)],
+  }))
+}
+
+export function setCustomerLocation(
+  db: DatabaseSync, code: string, loc: Located,
+): void {
+  db.prepare(`
+    UPDATE customers SET province_code=COALESCE(?, province_code),
+           kab_code=?, kec_code=?, located=? WHERE code=?
+  `).run(loc.provinceCode, loc.kabCode, loc.kecCode, loc.located, code)
+}
+
+export function setPlaceLocation(
+  db: DatabaseSync, placeId: string, loc: Located,
+): void {
+  db.prepare(`
+    UPDATE places SET province_code=COALESCE(?, province_code),
+           kab_code=?, kec_code=?, located=? WHERE place_id=?
+  `).run(loc.provinceCode, loc.kabCode, loc.kecCode, loc.located, placeId)
 }
 
 export function upsertCustomers(db: DatabaseSync, rows: RawCustomer[]): number {
@@ -120,6 +199,9 @@ export function listCustomers(db: DatabaseSync): CustomerRow[] {
     lat: r.lat === null ? null : Number(r.lat),
     lng: r.lng === null ? null : Number(r.lng),
     geocodeStatus: String(r.geocode_status) as GeocodeStatus,
+    kabCode: (r.kab_code as string) ?? null,
+    kecCode: (r.kec_code as string) ?? null,
+    located: String(r.located ?? 'none') as LocatedKind,
   }))
 }
 
@@ -178,6 +260,9 @@ export function listPlaces(db: DatabaseSync): PlaceRow[] {
     kind: String(r.kind) as PlaceKind,
     firstSeenAt: String(r.first_seen_at),
     lastSeenAt: String(r.last_seen_at),
+    kabCode: (r.kab_code as string) ?? null,
+    kecCode: (r.kec_code as string) ?? null,
+    located: String(r.located ?? 'none') as LocatedKind,
   }))
 }
 
