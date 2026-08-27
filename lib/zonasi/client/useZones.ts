@@ -35,7 +35,7 @@ export function useZones(initialData: ZonesPayload) {
 }
 
 export interface Selection {
-  kind: 'province' | 'marker'
+  kind: 'area' | 'marker'
   id: string
 }
 
@@ -45,6 +45,8 @@ export interface Filters {
   kinds: PlaceKind[]
   province: string | null
   query: string
+  /** Show only areas with prospects and no customers. */
+  whitespaceOnly: boolean
 }
 
 export function useZonasiState() {
@@ -58,6 +60,7 @@ export function useZonasiState() {
     kinds: (params.get('kind')?.split(',').filter(Boolean) ?? []) as PlaceKind[],
     province: params.get('prov'),
     query: params.get('q') ?? '',
+    whitespaceOnly: params.get('ws') === '1',
   }), [params])
 
   const selection = useMemo<Selection | null>(() => {
@@ -66,19 +69,29 @@ export function useZonasiState() {
     const idx = sel.indexOf(':')
     if (idx === -1) return null
     const kind = sel.slice(0, idx)
-    if (kind !== 'province' && kind !== 'marker') return null
+    if (kind !== 'area' && kind !== 'marker') return null
     return { kind, id: sel.slice(idx + 1) }
   }, [params])
 
-  const patch = useCallback((next: Record<string, string | null>) => {
+  /**
+   * Filter changes replace; drilling pushes.
+   *
+   * The back button must climb the drill-down — that is what a user expects
+   * after clicking into a province — but it must not undo a checkbox.
+   */
+  const patch = useCallback((
+    next: Record<string, string | null>,
+    mode: 'push' | 'replace' = 'replace',
+  ) => {
     const sp = new URLSearchParams(params.toString())
     for (const [k, v] of Object.entries(next)) {
       if (v === null || v === '') sp.delete(k)
       else sp.set(k, v)
     }
-    // replace, not push — filter fiddling should not fill the back stack.
     const qs = sp.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
+    const href = qs ? `${pathname}?${qs}` : pathname
+    if (mode === 'push') router.push(href, { scroll: false })
+    else router.replace(href, { scroll: false })
   }, [params, pathname, router])
 
   return { filters, selection, patch }
