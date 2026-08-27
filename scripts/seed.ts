@@ -5,9 +5,10 @@
  *   npm run seed -- --geocode also geocode (costs money, needs an API key)
  */
 import path from 'node:path'
-import { openDb, migrate, upsertCustomers, listCustomers } from '@/lib/zonasi/db/repository'
+import { openDb, migrate, syncAreas, upsertCustomers, listCustomers } from '@/lib/zonasi/db/repository'
 import { readCustomers } from '@/lib/zonasi/ingest/customers'
 import { geocodeCustomers } from '@/lib/zonasi/ingest/geocode'
+import { relocateAll } from '@/lib/zonasi/geo/relocate'
 
 const XLSX = path.resolve(process.cwd(), 'lib/data_ref/Data Customer Lokal MGF.xlsx')
 
@@ -16,6 +17,9 @@ const nf = new Intl.NumberFormat('id-ID')
 async function main(): Promise<void> {
   const db = openDb()
   migrate(db)
+
+  const areaCount = syncAreas(db)
+  console.log(`Sinkron ${nf.format(areaCount)} wilayah administratif.`)
 
   const rows = await readCustomers(XLSX)
   upsertCustomers(db, rows)
@@ -37,6 +41,22 @@ async function main(): Promise<void> {
     console.log(
       `Geocoded: ${t.exact} exact, ${t.approximate} approximate, ` +
       `${t.cityCentroid} city centroid, ${t.failed} failed.`,
+    )
+  }
+
+  // Geometry, not text, decides which province a point belongs to. Running
+  // this after the geocode means newly geocoded customers are located too.
+  const rel = relocateAll(db)
+  console.log(
+    `Pemetaan wilayah: ${nf.format(rel.places)} lokasi, ` +
+    `${nf.format(rel.customers)} pelanggan · ` +
+    `${nf.format(rel.exact)} tepat, ${nf.format(rel.nearest)} terdekat, ` +
+    `${nf.format(rel.none)} di luar wilayah.`,
+  )
+  if (rel.provinceChanged > 0) {
+    console.log(
+      `${nf.format(rel.provinceChanged)} titik pindah provinsi ` +
+      `(koreksi dari tebakan teks ke geometri).`,
     )
   }
 

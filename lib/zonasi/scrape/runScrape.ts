@@ -1,8 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import {
-  upsertPlaces, listCustomers, listMatches, putMatch,
+  upsertPlaces, listCustomers, listMatches, putMatch, setPlaceLocation,
   startRun, finishRun, markProvinceScraped, staleProvinces,
 } from '@/lib/zonasi/db/repository'
+import { locate } from '@/lib/zonasi/geo/locate'
 import { buildQueryPlan, estimateCost, allProvinceCodes } from './queryPlan'
 import { searchText } from './placesClient'
 import { findMatch } from '@/lib/zonasi/match/link'
@@ -110,8 +111,18 @@ export async function runScrape(
         placesFound += places.length
 
         for (const p of places) {
+          // Geometry decides the province, not the query that found the place.
+          // Recorded even for an already-decided match: a location is a fact,
+          // not a judgement.
+          const loc = locate(p.lng, p.lat)
+          setPlaceLocation(db, p.placeId, loc)
+
           if (decided.has(p.placeId)) continue
-          const m = findMatch(p, customers)
+          // Match on the located province so the gate compares like with like.
+          const m = findMatch(
+            { ...p, provinceCode: loc.provinceCode ?? p.provinceCode },
+            customers,
+          )
           if (!m) continue
           putMatch(db, {
             placeId: p.placeId, customerId: m.customerId,
