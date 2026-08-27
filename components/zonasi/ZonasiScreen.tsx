@@ -201,6 +201,7 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
               drill={drill}
               selection={selection}
               whitespaceOnly={filters.whitespaceOnly}
+              hasAnyData={data.markers.length > 0}
               onSelect={(s) => {
                 setReviewOpen(false)
                 patch({ sel: s ? `${s.kind}:${s.id}` : null })

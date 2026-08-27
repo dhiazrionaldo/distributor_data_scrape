@@ -45,6 +45,11 @@ export function buildProjectionFor(
     path: (f: AreaFeature) => path(f) ?? '',
     project: (lng: number, lat: number) => projection([lng, lat]),
     centroid: (f: AreaFeature) => path.centroid(f),
+    /** Projected extent of one feature, as [x0, y0, x1, y1]. */
+    bounds: (f: AreaFeature): [number, number, number, number] => {
+      const [[x0, y0], [x1, y1]] = path.bounds(f)
+      return [x0, y0, x1, y1]
+    },
   }
 }
 
