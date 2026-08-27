@@ -85,6 +85,18 @@ export function openDb(dbPath: string = DEFAULT_DB_PATH): DatabaseSync {
   }
   const db = new DatabaseSync(dbPath)
   db.exec('PRAGMA foreign_keys = ON')
+
+  if (dbPath !== ':memory:') {
+    // The dev server holds a connection for the whole of its lifetime, so
+    // `npm run seed` is a second process writing the same file. Under the
+    // default rollback journal that fails outright with SQLITE_BUSY; WAL lets
+    // one writer and many readers coexist, which is exactly this shape.
+    db.exec('PRAGMA journal_mode = WAL')
+    // And if two writers do collide, wait for the other to finish rather than
+    // failing on the first attempt.
+    db.exec('PRAGMA busy_timeout = 5000')
+  }
+
   return db
 }
 
