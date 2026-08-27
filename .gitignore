@@ -42,3 +42,6 @@ next-env.d.ts
 
 # local data store
 /data
+
+# geo build scratch (283MB of shapefiles)
+/.geo-build
