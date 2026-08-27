@@ -1,19 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { listCustomers, listPlaces, listMatches, latestRun } from '@/lib/zonasi/db/repository'
 import type { RunRow } from '@/lib/zonasi/db/repository'
-import { allProvinces } from '@/lib/zonasi/provinces'
-import type { PlaceKind, ProvinceCode } from '@/lib/zonasi/types'
-
-/** Fixed lower bounds, so a shade means the same thing across re-scrapes. */
-export const DENSITY_BINS = [0, 1, 3, 8, 20, 50] as const
-
-export function binFor(customers: number): number {
-  let bin = 0
-  for (let i = 1; i < DENSITY_BINS.length; i++) {
-    if (customers >= DENSITY_BINS[i]) bin = i
-  }
-  return bin
-}
+import { childrenOf } from '@/lib/zonasi/geo/areas'
+import { binFor } from './bins'
+import type { AreaLevel, LocatedKind, PlaceKind, ProvinceCode } from '@/lib/zonasi/types'
 
 export interface Marker {
   id: string
@@ -22,6 +12,9 @@ export interface Marker {
   lat: number
   lng: number
   provinceCode: ProvinceCode
+  kabCode: string | null
+  kecCode: string | null
+  located: LocatedKind
   city: string | null
   source: 'place' | 'customer'
   placeId: string | null
@@ -38,12 +31,16 @@ export interface Marker {
   needsReview: boolean
 }
 
-export interface ProvinceSummary {
-  code: ProvinceCode
+export interface AreaSummary {
+  code: string
+  level: AreaLevel
   name: string
   customers: number
   prospects: number
+  /** Shade index 0–5, driven by prospects. See ./bins. */
   bin: number
+  /** Prospects but no customers: proven demand, no MGF presence. */
+  whitespace: boolean
 }
 
 export interface UnplacedCustomer {
@@ -55,11 +52,59 @@ export interface UnplacedCustomer {
 }
 
 export interface ZonesPayload {
-  provinces: ProvinceSummary[]
+  provinces: AreaSummary[]
   markers: Marker[]
   reviewCount: number
+  /** Provinces with prospects and no customers, for the filter rail. */
+  whitespaceCount: number
   unplacedCustomers: UnplacedCustomer[]
   lastRun: RunRow | null
+}
+
+const CODE_OF: Record<AreaLevel, (m: Marker) => string | null> = {
+  province: (m) => m.provinceCode,
+  kabupaten: (m) => m.kabCode,
+  kecamatan: (m) => m.kecCode,
+}
+
+/**
+ * Roll markers up to every child of `parentCode`, at `level`.
+ *
+ * `childrenOf(null)` returns the 38 provinces, so the national view is just
+ * the `parentCode === null` case — no special path. Empty areas are returned
+ * too: an area with no prospects is information, not absence of data.
+ */
+export function summarize(
+  markers: Marker[],
+  level: AreaLevel,
+  parentCode: string | null,
+): AreaSummary[] {
+  const key = CODE_OF[level]
+  const counts = new Map<string, { customers: number; prospects: number }>()
+
+  for (const m of markers) {
+    // A marker no polygon claimed cannot inflate or deflate a territory.
+    if (m.located === 'none') continue
+    const code = key(m)
+    if (!code) continue
+    const c = counts.get(code) ?? { customers: 0, prospects: 0 }
+    if (m.kind === 'customer') c.customers++
+    else c.prospects++
+    counts.set(code, c)
+  }
+
+  return childrenOf(parentCode).map((area) => {
+    const c = counts.get(area.code) ?? { customers: 0, prospects: 0 }
+    return {
+      code: area.code,
+      level: area.level,
+      name: area.name,
+      customers: c.customers,
+      prospects: c.prospects,
+      bin: binFor(level, c.prospects),
+      whitespace: c.prospects > 0 && c.customers === 0,
+    }
+  })
 }
 
 export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
@@ -94,6 +139,9 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       lat: p.lat,
       lng: p.lng,
       provinceCode: p.provinceCode,
+      kabCode: p.kabCode,
+      kecCode: p.kecCode,
+      located: p.located,
       city: p.city,
       source: 'place',
       placeId: p.placeId,
@@ -130,6 +178,9 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       lat: c.lat,
       lng: c.lng,
       provinceCode: c.provinceCode,
+      kabCode: c.kabCode,
+      kecCode: c.kecCode,
+      located: c.located,
       city: c.city,
       source: 'customer',
       placeId: null,
@@ -147,22 +198,16 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
     })
   }
 
-  const provinces: ProvinceSummary[] = allProvinces().map((p) => {
-    const mine = markers.filter((m) => m.provinceCode === p.code)
-    const customerCount = mine.filter((m) => m.kind === 'customer').length
-    return {
-      code: p.code,
-      name: p.name,
-      customers: customerCount,
-      prospects: mine.filter((m) => m.kind === 'prospect').length,
-      bin: binFor(customerCount),
-    }
-  })
+  // Only the province level ships in the payload. Every marker carries all
+  // three codes, so the client summarises deeper levels from the same array —
+  // drilling costs a geometry fetch, never a counts round trip.
+  const provinces = summarize(markers, 'province', null)
 
   return {
     provinces,
     markers,
     reviewCount,
+    whitespaceCount: provinces.filter((p) => p.whitespace).length,
     unplacedCustomers,
     lastRun: latestRun(db),
   }

@@ -1,6 +1,6 @@
 'use client'
 
-import type { Marker, ProvinceSummary } from '@/lib/zonasi/query/zones'
+import type { Marker, AreaSummary } from '@/lib/zonasi/query/zones'
 
 const nf = new Intl.NumberFormat('id-ID')
 const rf = new Intl.NumberFormat('id-ID', {
@@ -12,7 +12,7 @@ export function DetailPanel({
   marker, province, provinceMarkers, onSelectMarker,
 }: {
   marker: Marker | null
-  province: ProvinceSummary | null
+  province: AreaSummary | null
   provinceMarkers: Marker[]
   onSelectMarker: (id: string) => void
 }) {
@@ -128,7 +128,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
 function ProvinceDetail({
   province, markers, onSelectMarker,
 }: {
-  province: ProvinceSummary
+  province: AreaSummary
   markers: Marker[]
   onSelectMarker: (id: string) => void
 }) {

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { buildProjection } from '@/lib/zonasi/client/projection'
-import type { Marker, ProvinceSummary } from '@/lib/zonasi/query/zones'
+import type { Marker, AreaSummary } from '@/lib/zonasi/query/zones'
 import type { Selection } from '@/lib/zonasi/client/useZones'
 
 const W = 1000
@@ -16,7 +16,7 @@ const ZONE_FILL = [
 ] as const
 
 interface Props {
-  provinces: ProvinceSummary[]
+  provinces: AreaSummary[]
   markers: Marker[]
   selection: Selection | null
   onSelect: (s: Selection | null) => void
