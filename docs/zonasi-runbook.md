@@ -11,7 +11,12 @@ Operating guide for the glass distributor and processor map.
 
 ## Environment
 
-Copy `.env.example` to `.env` and fill in:
+Copy `.env.example` to `.env` and fill in — **`.env`, not `.env.example`**. The
+example file is the blank template; a key left there is not read by anything.
+
+`npm run seed` and `npm run build:geo` load `.env` through Node's
+`--env-file-if-exists`. Without that flag `tsx` reads no env file at all, and
+the key silently never reaches the script.
 
 | Variable | Purpose |
 |---|---|
@@ -176,6 +181,26 @@ on province. High scores link automatically; borderline scores land in the
 
 A decision is permanent: the scraper writes only the `places` table, never
 `matches`, so your review survives every future re-scrape.
+
+## When the key is rejected
+
+Enabling billing is not enough — each API must be switched on individually for
+the project. Symptoms and fixes:
+
+| Symptom | Cause |
+|---|---|
+| `Geocode aborted on the first request: Geocoding API REQUEST_DENIED` | Geocoding API not enabled on the project |
+| `Places API failed with 403: PERMISSION_DENIED — Places API (New) has not been used…` | Places API **(New)** not enabled. The legacy "Places API" is a different product and does not satisfy this. |
+| Either API returning `OVER_QUERY_LIMIT` | Billing not enabled, or the quota is exhausted |
+| Works locally, denied from a server | The key carries an HTTP-referrer restriction. Server-side calls need an IP restriction or none. |
+
+Both are enabled at
+<https://console.cloud.google.com/apis/library> — search for "Geocoding API"
+and "Places API (New)". Allow a few minutes to propagate.
+
+The geocoder aborts on the **first** request when the fault is a project
+setting rather than an address, so a misconfigured key costs one request
+instead of one per customer.
 
 ## Known limitations
 

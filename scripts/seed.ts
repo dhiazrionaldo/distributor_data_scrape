@@ -7,7 +7,7 @@
 import path from 'node:path'
 import { openDb, migrate, syncAreas, upsertCustomers, listCustomers } from '@/lib/zonasi/db/repository'
 import { readCustomers } from '@/lib/zonasi/ingest/customers'
-import { geocodeCustomers } from '@/lib/zonasi/ingest/geocode'
+import { geocodeCustomers, GeocodeConfigError } from '@/lib/zonasi/ingest/geocode'
 import { relocateAll } from '@/lib/zonasi/geo/relocate'
 
 const XLSX = path.resolve(process.cwd(), 'lib/data_ref/Data Customer Lokal MGF.xlsx')
@@ -37,11 +37,25 @@ async function main(): Promise<void> {
       console.error('GOOGLE_MAPS_API_KEY is not set; skipping geocode.')
       process.exit(1)
     }
-    const t = await geocodeCustomers(db, key)
-    console.log(
-      `Geocoded: ${t.exact} exact, ${t.approximate} approximate, ` +
-      `${t.cityCentroid} city centroid, ${t.failed} failed.`,
-    )
+    try {
+      const t = await geocodeCustomers(db, key)
+      console.log(
+        `Geocoded: ${t.exact} exact, ${t.approximate} approximate, ` +
+        `${t.cityCentroid} city centroid, ${t.failed} failed.`,
+      )
+    } catch (err) {
+      if (!(err instanceof GeocodeConfigError)) throw err
+      console.error(`
+Geocode aborted on the first request: ${err.message}
+`)
+      console.error('The key reached Google, so this is a project setting, not a typo.')
+      console.error('Check, in the Google Cloud console:')
+      console.error('  1. Geocoding API is enabled')
+      console.error('  2. Billing is enabled on the project')
+      console.error('  3. If the key is restricted, it allows server-side use')
+      console.error('     (IP addresses or none — an HTTP-referrer restriction blocks this)')
+      process.exit(1)
+    }
   }
 
   // Geometry, not text, decides which province a point belongs to. Running

@@ -88,7 +88,21 @@ export async function searchText(
     }
 
     if (!res || !res.ok) {
-      throw new Error(`Places API failed with ${res?.status ?? 'no response'}`)
+      // Carry Google's own explanation. A bare "failed with 403" cannot
+      // distinguish a disabled API from a restricted key from missing
+      // billing, and those need three different fixes.
+      let detail = ''
+      if (res) {
+        const body = await res.json().catch(() => null) as
+          { error?: { status?: string; message?: string } } | null
+        const e = body?.error
+        if (e?.status || e?.message) {
+          detail = `: ${[e.status, e.message].filter(Boolean).join(' — ')}`
+        }
+      }
+      throw new Error(
+        `Places API failed with ${res?.status ?? 'no response'}${detail}`,
+      )
     }
 
     const body = (await res.json()) as { places?: RawPlace[]; nextPageToken?: string }

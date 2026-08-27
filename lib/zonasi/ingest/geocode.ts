@@ -5,6 +5,28 @@ import type { RawCustomer } from './customers'
 
 const ENDPOINT = 'https://maps.googleapis.com/maps/api/geocode/json'
 
+/**
+ * The account or key is wrong, not the address.
+ *
+ * These two failures used to look identical: a customer whose street could not
+ * be found and a project with the Geocoding API switched off both returned
+ * null, so a misconfigured key spent 242 requests and reported "121 failed"
+ * with no reason. A configuration fault is the same on every row, so it aborts
+ * on the first one and carries Google's own message.
+ */
+export class GeocodeConfigError extends Error {
+  constructor(readonly status: string, apiMessage?: string) {
+    super(`Geocoding API ${status}${apiMessage ? `: ${apiMessage}` : ''}`)
+    this.name = 'GeocodeConfigError'
+  }
+}
+
+const FATAL_STATUS = new Set([
+  'REQUEST_DENIED',      // API not enabled, key invalid, or key restricted
+  'OVER_QUERY_LIMIT',    // billing not enabled, or quota exhausted
+  'OVER_DAILY_LIMIT',
+])
+
 export function buildAddressQuery(c: RawCustomer): string {
   return [c.addr1, c.addr2, c.addr3, c.city, c.postal, 'Indonesia']
     .filter((p): p is string => Boolean(p && p.trim()))
@@ -34,9 +56,13 @@ export async function geocodeOne(
 
     const body = (await res.json()) as {
       status: string
+      error_message?: string
       results: {
         geometry: { location: { lat: number; lng: number }; location_type: string }
       }[]
+    }
+    if (FATAL_STATUS.has(body.status)) {
+      throw new GeocodeConfigError(body.status, body.error_message)
     }
     if (body.status !== 'OK' || !body.results.length) return null
 
@@ -46,9 +72,11 @@ export async function geocodeOne(
       lng: g.location.lng,
       status: mapLocationType(g.location_type),
     }
-  } catch {
-    // A geocode failure must never abort ingest — the customer is recorded
-    // as unplaced and surfaced in the UI instead.
+  } catch (err) {
+    // A configuration fault is not a per-address miss and must surface.
+    if (err instanceof GeocodeConfigError) throw err
+    // Everything else — a timeout, a transient 5xx — must never abort ingest.
+    // The customer is recorded as unplaced and surfaced in the UI instead.
     return null
   }
 }

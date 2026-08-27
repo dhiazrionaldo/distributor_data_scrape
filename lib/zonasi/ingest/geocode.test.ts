@@ -1,5 +1,9 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
-import { buildAddressQuery, geocodeOne } from './geocode'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
+import type { DatabaseSync } from 'node:sqlite'
+import {
+  buildAddressQuery, geocodeOne, geocodeCustomers, GeocodeConfigError,
+} from './geocode'
+import { openDb, migrate, upsertCustomers } from '@/lib/zonasi/db/repository'
 import type { RawCustomer } from './customers'
 
 const base: RawCustomer = {
@@ -11,6 +15,14 @@ const base: RawCustomer = {
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+let db: DatabaseSync
+beforeEach(() => {
+  db = openDb(':memory:')
+  migrate(db)
+})
+
+const customer = (code: string): RawCustomer => ({ ...base, code })
 
 describe('buildAddressQuery', () => {
   it('joins the populated address parts with the city and country', () => {
@@ -67,5 +79,46 @@ describe('geocodeOne', () => {
   it('returns null on a non-200 response', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 500 })))
     expect(await geocodeOne('q', 'k')).toBeNull()
+  })
+})
+
+describe('configuration failures', () => {
+  const denied = {
+    ok: true,
+    json: async () => ({
+      status: 'REQUEST_DENIED',
+      error_message: 'This API is not activated on your API project.',
+      results: [],
+    }),
+  }
+
+  it('throws rather than reporting a missing address', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(denied))
+    await expect(geocodeOne('Jl. Test, Jakarta', 'k')).rejects.toThrow(GeocodeConfigError)
+  })
+
+  it('carries the API status and message', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(denied))
+    await expect(geocodeOne('Jl. Test, Jakarta', 'k')).rejects.toThrow(
+      /REQUEST_DENIED.*not activated/,
+    )
+  })
+
+  it('aborts the whole run on the first row instead of burning quota', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(denied)
+    vi.stubGlobal('fetch', fetchMock)
+    upsertCustomers(db, [customer('C1'), customer('C2'), customer('C3')])
+
+    await expect(geocodeCustomers(db, 'k', { delayMs: 0 })).rejects.toThrow(GeocodeConfigError)
+    // One request, not six: no address fallback, no further customers.
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('still treats a missing address as a per-row miss', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ status: 'ZERO_RESULTS', results: [] }),
+    }))
+    await expect(geocodeOne('nowhere', 'k')).resolves.toBeNull()
   })
 })
