@@ -13,3 +13,15 @@ export interface Province {
   /** KODE_PROV as shipped. Informational only — not unique across Papua. */
   bpsCode: string
 }
+
+export type AreaLevel = 'province' | 'kabupaten' | 'kecamatan'
+
+export type LocatedKind = 'exact' | 'nearest' | 'none'
+
+export interface Area {
+  code: string
+  level: AreaLevel
+  name: string
+  parentCode: string | null
+  bbox: [number, number, number, number]
+}
