@@ -70,12 +70,12 @@ export function FilterRail({
         </h2>
         <ul className="space-y-1">
           <ZoneKey token="var(--color-zone-prospect)" mix={50} label="Hanya prospek" />
-          <ZoneKey token="var(--color-zone-both)" mix={50} label="Prospek + pelanggan" flag />
-          <ZoneKey token="var(--color-zone-customer)" mix={16} label="Hanya pelanggan" />
+          <ZoneKey token="var(--color-zone-both)" mix={50} label="Prospek + Customer" flag />
+          <ZoneKey token="var(--color-zone-customer)" mix={16} label="Hanya Customer" />
           <ZoneKey token={null} mix={0} label="Belum ada data" />
         </ul>
         <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
-          Makin pekat, makin banyak prospek yang belum digarap
+          Makin pekat warna pada peta, makin banyak prospek yang dapat di kunjungi
           ({labels[1]} – {labels[labels.length - 1]}).
         </p>
       </section>
@@ -146,7 +146,7 @@ export function FilterRail({
             : undefined
         }
       >
-        Perlu ditinjau · {nf.format(data.reviewCount)}
+        Perlu review · {nf.format(data.reviewCount)}
       </button>
 
       {/* {data.unplacedCustomers.length > 0 && (

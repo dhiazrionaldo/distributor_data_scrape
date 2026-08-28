@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import type { Marker } from '@/lib/zonasi/query/summarize'
+import { MapsLink } from './MapsLink'
 
 export function ReviewQueue({
   items, onDecided,
@@ -34,7 +35,7 @@ export function ReviewQueue({
 
   return (
     <div className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">Perlu ditinjau</h2>
+      <h2 className="text-base font-semibold">Butuh Konfirmasi Status</h2>
 
       {error && (
         <p className="text-[11px]" style={{ color: 'var(--color-error)' }}>
@@ -44,12 +45,19 @@ export function ReviewQueue({
 
       {items.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Tidak ada yang perlu ditinjau.
+          Tidak ada yang perlu di konfirmasi.
         </p>
       ) : (
         items.map((m) => (
           <div key={m.id} className="rounded-lg border border-border bg-card p-4">
-            <div className="mb-1 text-[13px] font-medium leading-snug">{m.name}</div>
+            <div className="mb-1 flex items-start gap-1">
+              <div className="min-w-0 flex-1 text-[13px] font-medium leading-snug">
+                {m.name}
+              </div>
+              {/* Deciding whether two records are the same business is far
+                  easier with the street view open. */}
+              <MapsLink target={m} compact />
+            </div>
             <div className="mb-3 font-mono text-[11px] text-muted-foreground">
               {m.customerCode ?? '—'}
               {m.city ? ` · ${m.city}` : ''}

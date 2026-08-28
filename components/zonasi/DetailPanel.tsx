@@ -1,7 +1,6 @@
 'use client'
 
-import { MapPin } from 'lucide-react'
-import { googleMapsUrl } from '@/lib/zonasi/client/mapsUrl'
+import { MapsLink } from './MapsLink'
 import type { Marker, AreaSummary } from '@/lib/zonasi/query/summarize'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import type { Area } from '@/lib/zonasi/types'
@@ -136,16 +135,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
       )}
 
       <div className="mt-1 flex flex-wrap gap-2">
-        <a
-          href={googleMapsUrl(marker)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          style={{ background: 'var(--color-primary)' }}
-        >
-          <MapPin aria-hidden className="h-4 w-4" />
-          Buka di Google Maps
-        </a>
+        <MapsLink target={marker} />
 
         {marker.website && (
           <a
@@ -154,7 +144,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
             rel="noopener noreferrer"
             className="inline-flex h-9 items-center rounded-md border border-border px-3 text-sm hover:bg-muted"
           >
-            Buka situs
+            Website
           </a>
         )}
       </div>
@@ -186,7 +176,7 @@ function AreaDetail({
             color: 'var(--color-marker-prospect)',
           }}
         >
-          {nf.format(area.prospects)} usaha kaca, belum ada pelanggan MGF.
+          {nf.format(area.prospects)} usaha kaca, belum ada Customer MGF.
         </p>
       )}
 
@@ -214,11 +204,11 @@ function AreaDetail({
       ) : (
         <ul className="divide-y divide-border">
           {markers.map((m) => (
-            <li key={m.id}>
+            <li key={m.id} className="flex items-center gap-1 pr-1 hover:bg-muted">
               <button
                 type="button"
                 onClick={() => onSelectMarker(m.id)}
-                className="flex h-11 w-full items-center gap-2 px-1 text-left hover:bg-muted"
+                className="flex h-11 min-w-0 flex-1 items-center gap-2 px-1 text-left"
               >
                 <span
                   className="h-2 w-2 shrink-0 rounded-full"
@@ -236,6 +226,7 @@ function AreaDetail({
                   </span>
                 </span>
               </button>
+              <MapsLink target={m} compact />
             </li>
           ))}
         </ul>
