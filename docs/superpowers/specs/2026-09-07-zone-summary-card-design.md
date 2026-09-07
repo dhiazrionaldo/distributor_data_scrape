@@ -1,0 +1,268 @@
+# Zone Summary Card — Design
+
+Date: 2026-09-07
+Status: approved
+
+## Problem
+
+The zone map shows *where* prospects and customers are, but never *how many*
+until you click a single polygon. Opening Indonesia tells you nothing
+quantitative; you must click 38 provinces one at a time to compare them.
+
+Sales people ask a coarser question first — "which part of the country is
+worth a trip?" — and the map cannot answer it. At the national scale the unit
+they think in is the island, not the province: *Sumatera* is a territory, and
+its ten provinces are how you plan once you have chosen it.
+
+## Goal
+
+A card that is always on the map, summarising the zone currently **open** by
+breaking it into its children, ranked by untapped opportunity.
+
+| Open zone | Card rows |
+|---|---|
+| Indonesia | the 7 islands |
+| An island | its provinces |
+| A province | its kabupaten/kota |
+| A kabupaten | its kecamatan |
+
+Islands become a real navigable step, so the drill-down reads
+`Indonesia / Sumatera / Riau / Pekanbaru`.
+
+## Non-goals
+
+- No new data collection. The card summarises the payload already shipped.
+- No change to how zones are coloured, binned, or scraped.
+- The existing click-a-polygon detail panel keeps its current job (one area,
+  or one marker, in full detail). The card is about comparison, not detail.
+
+## Island taxonomy
+
+New module `lib/zonasi/geo/islands.ts`. Seven groups, the conventional
+Indonesian breakdown, keyed by the province slugs already in
+`public/geo/index.json`:
+
+| Code | Name | Provinces |
+|---|---|---|
+| `sumatera` | Sumatera | aceh, sumatera-utara, sumatera-barat, riau, jambi, sumatera-selatan, bengkulu, lampung, kepulauan-bangka-belitung, kepulauan-riau |
+| `jawa` | Jawa | dki-jakarta, jawa-barat, jawa-tengah, daerah-istimewa-yogyakarta, jawa-timur, banten |
+| `kalimantan` | Kalimantan | kalimantan-barat, kalimantan-tengah, kalimantan-selatan, kalimantan-timur, kalimantan-utara |
+| `sulawesi` | Sulawesi | sulawesi-utara, sulawesi-tengah, sulawesi-selatan, sulawesi-tenggara, sulawesi-barat, gorontalo |
+| `bali-nusra` | Bali & Nusa Tenggara | bali, nusa-tenggara-barat, nusa-tenggara-timur |
+| `maluku` | Maluku | maluku, maluku-utara |
+| `papua` | Papua | papua, papua-tengah, papua-selatan, papua-pegunungan, papua-barat, papua-barat-daya |
+
+10 + 6 + 5 + 6 + 3 + 2 + 6 = 38, matching the province count in the index.
+
+### Why a static table and not a computed grouping
+
+Islands are not in the shipped GeoJSON and cannot be derived from geometry
+without a coastline dataset. The table is the smallest honest encoding of a
+fact that does not change. Its risk is drift — a renamed or re-split province
+would fall out of every island silently — so the table is guarded by an
+invariant test rather than by care.
+
+### API
+
+```ts
+export interface Island { code: IslandCode; name: string; provinces: ProvinceCode[] }
+
+export function allIslands(): Island[]
+export function islandByCode(code: string): Island | null
+export function islandOf(provinceCode: ProvinceCode): Island | null
+export function islandBbox(code: IslandCode): [number, number, number, number] | null
+```
+
+`islandBbox` is the union of the member provinces' `Area.bbox` from the index,
+used to fit the map when an island opens.
+
+### Invariant test (must fail loudly)
+
+- Every province in `public/geo/index.json` maps to exactly one island.
+- Every slug named in the table exists in the index.
+- No slug appears in two islands.
+- The union of all island province lists has 38 entries.
+
+## Summary model
+
+New module `lib/zonasi/client/zoneSummary.ts`. Pure — no DOM, no database, no
+React — so it is unit-tested directly and safe to bundle for the browser.
+
+```ts
+export interface ZoneRow {
+  code: string
+  name: string
+  kind: 'island' | 'area'
+  prospects: number
+  customers: number
+  whitespace: boolean
+  /** prospects / max prospects across the rows; 0 when every row is 0. */
+  share: number
+}
+
+export interface ZoneSummary {
+  title: string
+  levelNoun: string
+  totals: { prospects: number; customers: number; coverage: number }
+  rows: ZoneRow[]
+}
+
+export function buildZoneSummary(input: {
+  markers: Marker[]
+  drill: DrillState
+}): ZoneSummary
+```
+
+### Rules
+
+- **Input.** `markers` is the *filter-visible, un-scoped* array — the whole
+  country after the category and search filters. `buildZoneSummary` does its
+  own scoping from `drill`, so the card and the map cannot disagree about
+  which zone is open.
+- **Rows.** Indonesia → `allIslands()`, each rolled up from markers whose
+  province belongs to it. Island open → `summarize(markers, 'province', null)`
+  filtered to that island's provinces. Province open →
+  `summarize(markers, 'kabupaten', code)`. Kabupaten open →
+  `summarize(markers, 'kecamatan', code)`.
+- **Sort.** `prospects` desc, then `customers` desc, then `name` (id locale).
+  Untapped opportunity first — the same ranking the zone shading encodes.
+  Empty areas are kept, at the bottom: an area with no prospects is
+  information, not absence of data.
+- **Totals.** Summed from the rows, never from a separate query, so the header
+  always reconciles with the list beneath it.
+- **Coverage.** `round(customers / (customers + prospects) * 100)`, `0` when
+  the zone is empty. Matches the existing `AreaDetail` definition.
+- **`share`.** Relative to the largest row on screen, not to `bins.ts`. Bins
+  are defined per `AreaLevel` and no island level exists; more importantly a
+  fixed scale flattens every row to the same width at kecamatan level, where
+  the card is most needed.
+- **Markers with `located: 'none'`** are excluded, exactly as `summarize`
+  already excludes them — a marker no polygon claimed cannot move a territory.
+- **Filters.** The card is fed the *filtered* markers, so switching off a
+  category changes the card in step with the map.
+
+## Islands as a drill step
+
+`DrillState` gains `islandCode: IslandCode | null`, and `readDrill` learns
+`?island=<code>`:
+
+| URL | Level | Parent | Island | Trail |
+|---|---|---|---|---|
+| *(none)* | province | null | null | Indonesia |
+| `?island=jawa` | province | null | jawa | Indonesia / Jawa |
+| `?level=kabupaten&area=jawa-barat` | kabupaten | jawa-barat | *derived* jawa | Indonesia / Jawa / Jawa Barat |
+
+**Island is explicit only at the island view.** Once an area is drilled, the
+island is derived from that area's province ancestor. Carrying it in the URL
+as well would create two sources for one fact and a way for them to disagree
+(`?island=papua&area=jawa-barat`).
+
+An unknown or malformed island code degrades to the national view, matching
+how every other malformed drill URL already behaves: a shared link must still
+open the map.
+
+### Breadcrumb
+
+The trail widens from `Area[]` to a small union, because an island is not an
+`Area` and must not be forced into one (it has no `parentCode`, no level in
+`LEVEL_ORDER`, and no geometry file):
+
+```ts
+export type Crumb =
+  | { kind: 'nation' }
+  | { kind: 'island'; code: IslandCode; name: string }
+  | { kind: 'area'; area: Area }
+```
+
+`onDrill` accepts a `Crumb`, so navigating to a crumb is one code path
+regardless of what kind it is.
+
+### Map behaviour while an island is open
+
+- Geometry is unchanged — the island view is the province level, same file.
+- Provinces outside the island dim to `fillOpacity 0.3` (the treatment
+  `whitespaceOnly` already uses). They are dimmed, never removed: hiding
+  polygons leaves holes in the coastline.
+- The view fits `islandBbox(code)` through the existing `fitBox`.
+- Markers are scoped to the island's provinces.
+- **Province summaries are not rescoped.** A dimmed province keeps its true
+  national numbers, so clicking one still tells the truth, and clicking it
+  drills normally (the breadcrumb then reflects that province's own island).
+
+## The card
+
+New component `components/zonasi/ZoneSummaryCard.tsx`.
+
+### Placement
+
+`absolute right-3 top-3 z-20`, 260px wide. The detail pane is a 340px overlay
+on the same edge, so the card yields to it:
+
+| Detail pane | Card |
+|---|---|
+| Closed | Expanded, `right: 12px` |
+| Open | Collapsed to a one-line pill, `right: calc(min(340px, 80vw) + 12px)` |
+
+The pill reads `Indonesia · 412 prospek · 88 customer ▾` and re-expands on
+click, into the map space left of the pane. The two never overlap.
+
+### Anatomy
+
+| Element | Spec |
+|---|---|
+| Container | `rounded-lg border border-border bg-card/95 backdrop-blur shadow-sm` |
+| Level noun | 11px / 500 / uppercase / `text-muted-foreground` — Pulau, Provinsi, Kabupaten/Kota, Kecamatan |
+| Title | 14px / 600, the open zone's name |
+| Totals | Prospek in `--color-marker-prospect`, Customer in `--color-marker-customer`, Geist Mono; Cakupan % in `text-muted-foreground` |
+| Row | name 13px truncated; prospek and customer figures right-aligned, mono |
+| Row bar | `share`-width fill behind the row, `color-mix(--color-zone-prospect 14%, transparent)` |
+| Whitespace row | 2px left edge in `--color-marker-prospect` |
+| Expand | `▾ Lihat semua (27)`, revealing the rest in a `max-h-[min(60vh,420px)]` scroll area |
+
+Brand rule from `docs/brand-guidelines.md` holds: emerald means MGF presence
+and nothing else, the card's ground stays neutral, and every colour goes
+through a token — no raw hex.
+
+### Interaction
+
+- A row is a `button` that drills into that child (island → island view,
+  area → its children).
+- Rows are keyboard reachable; the expand control is a real button with
+  `aria-expanded`.
+- The card is `aria-live="polite"` on the totals line, so switching a filter
+  is announced rather than silently changing numbers.
+- Escape's existing ladder is untouched.
+
+### Empty and degenerate states
+
+- Zero markers anywhere: the card shows the zone name, `0 prospek · 0
+  customer`, and a single muted line — no rows, no bars.
+- All rows zero: rows still render, every `share` is 0, no bars drawn.
+- Fewer than 9 rows: no expand control.
+
+## Testing
+
+TDD on the pure modules, written failing first:
+
+- `lib/zonasi/geo/islands.test.ts` — the invariant above, plus `islandOf`,
+  `islandByCode` on a bad code, and `islandBbox` union arithmetic.
+- `lib/zonasi/client/zoneSummary.test.ts` — rows and sort at all four levels;
+  totals reconcile with rows; coverage rounding; `share` relative to max;
+  `located: 'none'` excluded; ties broken by name; empty input.
+- `lib/zonasi/client/useDrillDown.test.ts` — `?island=` parsing, unknown code
+  degrading to national, island derived into the trail from a drilled area,
+  and the island param ignored when an area is present.
+
+The repo runs vitest in a **node** environment with no React Testing Library,
+so `ZoneSummaryCard` has no automated test. It is verified in the browser
+against the seeded database, and screenshots are the evidence — not a passing
+test suite.
+
+## Files
+
+New: `lib/zonasi/geo/islands.ts` (+ test), `lib/zonasi/client/zoneSummary.ts`
+(+ test), `components/zonasi/ZoneSummaryCard.tsx`.
+
+Modified: `lib/zonasi/client/useDrillDown.ts` (+ test),
+`components/zonasi/Breadcrumb.tsx`, `components/zonasi/ZonasiScreen.tsx`,
+`components/zonasi/ZonaMap.tsx`, `app/globals.css`.
