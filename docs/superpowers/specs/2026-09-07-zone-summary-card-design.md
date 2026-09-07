@@ -70,11 +70,12 @@ export interface Island { code: IslandCode; name: string; provinces: ProvinceCod
 export function allIslands(): Island[]
 export function islandByCode(code: string): Island | null
 export function islandOf(provinceCode: ProvinceCode): Island | null
-export function islandBbox(code: IslandCode): [number, number, number, number] | null
 ```
 
-`islandBbox` is the union of the member provinces' `Area.bbox` from the index,
-used to fit the map when an island opens.
+No bbox helper here. `fitBox` in `viewport.ts` takes **viewBox** coordinates,
+not lon/lat, so framing an island means unioning the *projected* bounds of its
+member province features — done in `ZonaMap` with a new pure `unionBox` helper
+in `viewport.ts`, the same path `zoomToFeature` already uses.
 
 ### Invariant test (must fail loudly)
 
@@ -169,13 +170,14 @@ The trail widens from `Area[]` to a small union, because an island is not an
 
 ```ts
 export type Crumb =
-  | { kind: 'nation' }
   | { kind: 'island'; code: IslandCode; name: string }
   | { kind: 'area'; area: Area }
 ```
 
-`onDrill` accepts a `Crumb`, so navigating to a crumb is one code path
-regardless of what kind it is.
+`Breadcrumb` keeps rendering the "Indonesia" root itself, as it does today, so
+the nation stays out of the union; navigating home is `null`, unchanged.
+Navigation becomes one function, `onNavigate(crumb | null)`, so every crumb —
+island or area — takes the same code path.
 
 ### Map behaviour while an island is open
 
@@ -183,7 +185,10 @@ regardless of what kind it is.
 - Provinces outside the island dim to `fillOpacity 0.3` (the treatment
   `whitespaceOnly` already uses). They are dimmed, never removed: hiding
   polygons leaves holes in the coastline.
-- The view fits `islandBbox(code)` through the existing `fitBox`.
+- The view fits the union of the member provinces' projected bounds, through
+  the existing `fitBox`. It is *derived* from the view key, not set in an
+  effect, so it does not trip `react-hooks/set-state-in-effect` and a manual
+  pan is still preserved while the island stays open.
 - Markers are scoped to the island's provinces.
 - **Province summaries are not rescoped.** A dimmed province keeps its true
   national numbers, so clicking one still tells the truth, and clicking it
@@ -244,8 +249,10 @@ through a token — no raw hex.
 
 TDD on the pure modules, written failing first:
 
-- `lib/zonasi/geo/islands.test.ts` — the invariant above, plus `islandOf`,
-  `islandByCode` on a bad code, and `islandBbox` union arithmetic.
+- `lib/zonasi/geo/islands.test.ts` — the invariant above, plus `islandOf` and
+  `islandByCode` on a bad code.
+- `lib/zonasi/client/viewport.test.ts` — `unionBox` over zero, one and many
+  boxes.
 - `lib/zonasi/client/zoneSummary.test.ts` — rows and sort at all four levels;
   totals reconcile with rows; coverage rounding; `share` relative to max;
   `located: 'none'` excluded; ties broken by name; empty input.
