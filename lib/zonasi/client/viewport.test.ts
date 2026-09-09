@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  IDENTITY, MIN_K, MAX_K, clampView, zoomAt, panBy, fitBox, transformOf,
+  IDENTITY, MIN_K, MAX_K, clampView, zoomAt, panBy, fitBox, unionBox, transformOf,
 } from './viewport'
 
 const W = 1000
@@ -112,5 +112,28 @@ describe('fitBox', () => {
 describe('transformOf', () => {
   it('emits translate before scale', () => {
     expect(transformOf({ k: 2, x: -10, y: -20 })).toBe('translate(-10,-20) scale(2)')
+  })
+})
+
+describe('unionBox', () => {
+  it('is null for no boxes', () => {
+    expect(unionBox([])).toBeNull()
+  })
+
+  it('is the box itself for one box', () => {
+    expect(unionBox([[10, 20, 30, 40]])).toEqual([10, 20, 30, 40])
+  })
+
+  it('spans every box given', () => {
+    expect(unionBox([
+      [10, 20, 30, 40],
+      [-5, 25, 12, 90],
+      [0, 0, 1, 1],
+    ])).toEqual([-5, 0, 30, 90])
+  })
+
+  it('is unchanged by a box already inside the union', () => {
+    const outer: [number, number, number, number] = [0, 0, 100, 100]
+    expect(unionBox([outer, [10, 10, 20, 20]])).toEqual(outer)
   })
 })

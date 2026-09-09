@@ -69,3 +69,25 @@ export function fitBox(
   const cy = (y0 + y1) / 2
   return clampView({ k, x: w / 2 - cx * k, y: h / 2 - cy * k }, w, h)
 }
+
+/** A bounding box in viewBox coordinates, as [x0, y0, x1, y1]. */
+export type Box = [number, number, number, number]
+
+/**
+ * The smallest box containing all of them, or null for none.
+ *
+ * Framing an island goes through here: an island has no geometry file of its
+ * own, so its extent is the union of its member provinces' projected bounds.
+ */
+export function unionBox(boxes: Box[]): Box | null {
+  if (boxes.length === 0) return null
+  let [x0, y0, x1, y1] = boxes[0]
+  for (let i = 1; i < boxes.length; i++) {
+    const b = boxes[i]
+    x0 = Math.min(x0, b[0])
+    y0 = Math.min(y0, b[1])
+    x1 = Math.max(x1, b[2])
+    y1 = Math.max(y1, b[3])
+  }
+  return [x0, y0, x1, y1]
+}
