@@ -1,7 +1,7 @@
 # Zone Summary Card — Design
 
 Date: 2026-09-07
-Status: approved
+Status: implemented
 
 ## Problem
 
@@ -210,6 +210,12 @@ set. There is therefore no vertical expander: the children **scroll
 horizontally** instead, showing all 38 provinces or all 27 kecamatan at no
 cost in height and with no second state to reason about.
 
+The map column must be spelled out as `grid-cols-[minmax(0,1fr)]`, not left
+implicit. An implicit grid column is auto-sized to max-content, and the strip
+of chips sizes it: 17 kabupaten chips widened the map to 2440px and squashed
+it to 168px, blanking it entirely. The cap is what lets the strip scroll
+instead of pushing.
+
 The detail pane is an overlay spanning the whole grid row, so it would cover
 the right end of the band. The band takes `pr-[min(340px,80vw)]` while the
 pane is open — that reflows the band's *content*, never its height, so the map
@@ -227,7 +233,7 @@ below is untouched.
 
 | Element | Spec |
 |---|---|
-| Container | `border-b border-border bg-card`, `h-[76px]`, two blocks split by a vertical rule |
+| Container | `border-b border-border bg-card`, `h-[76px]` (an explicit value — the `h-19` spacing utility did not generate), two blocks split by a vertical rule |
 | Level noun | 11px / 500 / uppercase / `text-muted-foreground` — Pulau, Provinsi, Kabupaten/Kota, Kecamatan |
 | Title | 15px / 600, the open zone's name |
 | Totals | Prospek in `--color-marker-prospect`, Pelanggan in `--color-marker-customer`, figures in Geist Mono; Cakupan % in `text-muted-foreground` |
