@@ -200,50 +200,64 @@ New component `components/zonasi/ZoneSummaryCard.tsx`.
 
 ### Placement
 
-`absolute right-3 top-3 z-20`, 260px wide. The detail pane is a 340px overlay
-on the same edge, so the card yields to it:
+A **band**, not a floating card: a fixed row above the map inside the map
+column, which becomes `grid-rows-[auto_minmax(0,1fr)]`.
 
-| Detail pane | Card |
-|---|---|
-| Closed | Expanded, `right: 12px` |
-| Open | Collapsed to a one-line pill, `right: calc(min(340px, 80vw) + 12px)` |
+Its height is **fixed at 76px at every level**, and that is load-bearing.
+`ZonaMap` keys its pan/zoom on the measured container size, so anything that
+changed the band's height mid-session would reset the view the user had just
+set. There is therefore no vertical expander: the children **scroll
+horizontally** instead, showing all 38 provinces or all 27 kecamatan at no
+cost in height and with no second state to reason about.
 
-The pill reads `Indonesia · 412 prospek · 88 customer ▾` and re-expands on
-click, into the map space left of the pane. The two never overlap.
+The detail pane is an overlay spanning the whole grid row, so it would cover
+the right end of the band. The band takes `pr-[min(340px,80vw)]` while the
+pane is open — that reflows the band's *content*, never its height, so the map
+below is untouched.
+
+```
++- PULAU ---------------+---------------------------------------------+
+| Indonesia             | |Jawa      |Sumatera   Sulawesi   Kalimantan |
+| 412 prospek . 88      |  180  c52   96  c1     54  c8     41  c12  > |
+| pelanggan . 21%       | =========   =====      ===        ==         |
++-----------------------+---------------------------------------------+
+```
 
 ### Anatomy
 
 | Element | Spec |
 |---|---|
-| Container | `rounded-lg border border-border bg-card/95 backdrop-blur shadow-sm` |
+| Container | `border-b border-border bg-card`, `h-[76px]`, two blocks split by a vertical rule |
 | Level noun | 11px / 500 / uppercase / `text-muted-foreground` — Pulau, Provinsi, Kabupaten/Kota, Kecamatan |
-| Title | 14px / 600, the open zone's name |
-| Totals | Prospek in `--color-marker-prospect`, Customer in `--color-marker-customer`, Geist Mono; Cakupan % in `text-muted-foreground` |
-| Row | name 13px truncated; prospek and customer figures right-aligned, mono |
-| Row bar | `share`-width fill behind the row, `color-mix(--color-zone-prospect 14%, transparent)` |
-| Whitespace row | 2px left edge in `--color-marker-prospect` |
-| Expand | `▾ Lihat semua (27)`, revealing the rest in a `max-h-[min(60vh,420px)]` scroll area |
+| Title | 15px / 600, the open zone's name |
+| Totals | Prospek in `--color-marker-prospect`, Pelanggan in `--color-marker-customer`, figures in Geist Mono; Cakupan % in `text-muted-foreground` |
+| Chip | ~132px `button` per child: name 12px truncated, prospek 18px / 600 mono, pelanggan 12px mono |
+| Chip bar | 3px fill, width = `share`, `color-mix(in oklch, var(--color-zone-prospect) 30%, transparent)` |
+| Whitespace chip | 2px left edge in `--color-marker-prospect` |
+| Scroller | `overflow-x-auto` with a right-edge fade mask; every chip stays keyboard reachable |
 
 Brand rule from `docs/brand-guidelines.md` holds: emerald means MGF presence
-and nothing else, the card's ground stays neutral, and every colour goes
+and nothing else, the band's ground stays neutral, and every colour goes
 through a token — no raw hex.
 
 ### Interaction
 
-- A row is a `button` that drills into that child (island → island view,
+- A chip is a `button` that drills into that child (island → island view,
   area → its children).
-- Rows are keyboard reachable; the expand control is a real button with
-  `aria-expanded`.
-- The card is `aria-live="polite"` on the totals line, so switching a filter
+- Chips are keyboard reachable in document order; focusing one scrolls it
+  into view, which is what `overflow-x-auto` does natively.
+- The band is `aria-live="polite"` on the totals line, so switching a filter
   is announced rather than silently changing numbers.
 - Escape's existing ladder is untouched.
 
 ### Empty and degenerate states
 
-- Zero markers anywhere: the card shows the zone name, `0 prospek · 0
-  customer`, and a single muted line — no rows, no bars.
-- All rows zero: rows still render, every `share` is 0, no bars drawn.
-- Fewer than 9 rows: no expand control.
+- Zero markers anywhere: the band shows the zone name, `0 prospek · 0
+  pelanggan`, and a single muted line where the chips would be — no chips,
+  no bars.
+- All rows zero: chips still render, every `share` is 0, no bars drawn.
+- Few enough chips to fit: the scroller simply does not scroll, and the
+  right-edge fade is not drawn.
 
 ## Testing
 
