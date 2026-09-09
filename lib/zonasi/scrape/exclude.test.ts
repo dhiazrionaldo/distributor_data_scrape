@@ -34,6 +34,8 @@ describe('excludeReason — brand mentions are NOT producers', () => {
     'Kaca Mobil GASARI Sejak Tahun 1956 Mulia Asahi AGC Import SNI',
     'Mulia Jaya Aluminium',
     'Toko Mulia Kaca',
+    'Toko Mulia Glass Cikarang',
+    'CV Sumber Mulia Glass',
   ])('keeps %s', (name) => {
     expect(excludeReason(name)).toBeNull()
   })

@@ -19,7 +19,7 @@ function normalizeCompanyName(name: string): string {
  */
 const OWN = [
   'MULIAGLASS',
-  'MULIA GLASS',
+  'PT MULIA GLASS',
   'MULIA INDUSTRINDO',
   'MULIAKERAMIK',
   'SAINT GOBAIN MULIA',
