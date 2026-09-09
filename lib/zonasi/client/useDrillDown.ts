@@ -3,17 +3,45 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FeatureCollection, Geometry } from 'geojson'
 import { areaByCode, ancestorsOf, childLevel } from '@/lib/zonasi/geo/areas'
+import { islandByCode, islandOf, type IslandCode } from '@/lib/zonasi/geo/islands'
 import type { Area, AreaLevel } from '@/lib/zonasi/types'
+
+/**
+ * One step in the trail.
+ *
+ * An island is not an `Area` and must not be forced into one: it has no
+ * parentCode, no level in LEVEL_ORDER and no geometry file. A union keeps both
+ * honest, and lets one navigation function serve both.
+ */
+export type Crumb =
+  | { kind: 'island'; code: IslandCode; name: string }
+  | { kind: 'area'; area: Area }
+
+export function crumbName(c: Crumb): string {
+  return c.kind === 'island' ? c.name : c.area.name
+}
 
 export interface DrillState {
   level: AreaLevel
-  /** The PARENT whose children are on screen. null = national. */
+  /** The PARENT whose children are on screen. null = national or island. */
   areaCode: string | null
-  /** Root-first ancestors plus the parent itself; [] nationally. */
-  trail: Area[]
+  /**
+   * The island framing the view. Explicit in the URL only when no area is
+   * drilled; below that it is derived from the drilled area's province
+   * ancestor, because two sources for one fact is a way for them to disagree.
+   */
+  islandCode: IslandCode | null
+  /** Root-first, island included; [] nationally. */
+  trail: Crumb[]
 }
 
-const NATIONAL: DrillState = { level: 'province', areaCode: null, trail: [] }
+const NATIONAL: DrillState = {
+  level: 'province', areaCode: null, islandCode: null, trail: [],
+}
+
+function islandCrumb(code: IslandCode, name: string): Crumb {
+  return { kind: 'island', code, name }
+}
 
 /**
  * The URL is the single source of truth for the drill-down, so a view is
@@ -26,18 +54,39 @@ const NATIONAL: DrillState = { level: 'province', areaCode: null, trail: [] }
 export function readDrill(params: URLSearchParams): DrillState {
   const rawLevel = params.get('level')
   const areaCode = params.get('area')
-  if (!rawLevel || rawLevel === 'province' || !areaCode) return NATIONAL
+  const drilled = Boolean(rawLevel && rawLevel !== 'province' && areaCode)
 
-  const parent = areaByCode(areaCode)
+  if (!drilled) {
+    // The island is a real view of its own, one step below the nation.
+    const island = islandByCode(params.get('island') ?? '')
+    if (!island) return NATIONAL
+    return {
+      level: 'province',
+      areaCode: null,
+      islandCode: island.code,
+      trail: [islandCrumb(island.code, island.name)],
+    }
+  }
+
+  const parent = areaByCode(areaCode!)
   if (!parent) return NATIONAL
 
   // The level must be exactly what this parent can contain.
   if (childLevel(parent.level) !== rawLevel) return NATIONAL
 
+  const areas = [...ancestorsOf(areaCode!), parent]
+  // ancestorsOf is root-first, so the province is the first entry — or the
+  // parent itself, when a province is what was drilled.
+  const island = islandOf(areas[0].code)
+
   return {
     level: rawLevel as AreaLevel,
     areaCode,
-    trail: [...ancestorsOf(areaCode), parent],
+    islandCode: island?.code ?? null,
+    trail: [
+      ...(island ? [islandCrumb(island.code, island.name)] : []),
+      ...areas.map((area): Crumb => ({ kind: 'area', area })),
+    ],
   }
 }
 
