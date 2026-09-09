@@ -61,6 +61,10 @@
   --color-marker-prospect: var(--marker-prospect);
   --color-marker-halo: var(--marker-halo);
   --color-province-stroke: var(--province-stroke);
+
+  /* UI status, not map surfaces. See :root for the contrast figures. */
+  --color-warning: var(--warning);
+  --color-error: var(--error);
 }
 
 :root {
@@ -122,14 +126,22 @@
      Amber for "both" is not decorative: orange and emerald converge under
      red-green colour-vision deficiency, so a "both" zone also carries a "!"
      glyph. The distinction never rests on hue alone. */
-  --zone-customer: oklch(0.52 0.15 165);
-  --zone-prospect: oklch(0.47 0.23 303);
-  --zone-both: oklch(0.68 0.16 62);
+  --zone-customer: oklch(87.135% 0.25756 147.217);
+  --zone-prospect: oklch(50.222% 0.26899 299.463);
+  --zone-both: oklch(75.864% 0.17666 60.587);
 
-  --marker-customer: oklch(0.52 0.15 165);
-  --marker-prospect: oklch(0.47 0.23 303);
+  --marker-customer: oklch(69.553% 0.22758 143.718);
+  --marker-prospect: oklch(41.538% 0.2215 300.259);
   --marker-halo: oklch(1 0 0);
   --province-stroke: oklch(0.78 0.004 285);
+
+  /* Semantic: UI status. Carried as small text (11-13px), so both clear 4.5:1
+     against --background and --card, rather than the 3:1 non-text target the
+     map ramp is held to. Measured: warning 5.72, error 6.11.
+     Amber here is the --zone-both family darkened for text; the map never
+     renders these, so they are outside the CVD checks in brand-guidelines.md. */
+  --warning: oklch(0.52 0.14 62);
+  --error: oklch(0.52 0.20 27);
 
   /* Component: map geometry. Colour is never the only channel — radius and
      stroke style carry category and confidence too. */
@@ -143,6 +155,13 @@
      hue. Outline is a different channel from fill, so the signal survives
      colour-vision deficiency on its own contrast budget. */
   --area-stroke-w-whitespace: 2px;
+
+  /* Component: detail pane. The pane floats in over the map rather than
+     occupying a column, so it needs a moment of movement to read as a layer
+     arriving — instantly-present panels read as a layout jump. Short enough
+     to stay out of the way of a second click. */
+  --pane-enter-dur: 150ms;
+  --pane-enter-shift: 8px;
 }
 
 .dark {
@@ -186,14 +205,19 @@
   --zone-4: oklch(0.292 0.004 285);
   --zone-5: oklch(0.320 0.004 285);
 
-  --zone-customer: oklch(0.72 0.15 165);
-  --zone-prospect: oklch(0.62 0.22 303);
-  --zone-both: oklch(0.76 0.15 62);
+  --zone-customer: oklch(87.135% 0.25756 147.217);
+  --zone-prospect: oklch(50.222% 0.26899 299.463);
+  --zone-both: oklch(75.864% 0.17666 60.587);
 
-  --marker-customer: oklch(0.84 0.17 165);
-  --marker-prospect: oklch(0.62 0.22 303);
+  --marker-customer: oklch(87.135% 0.25756 147.217);
+  --marker-prospect: oklch(50.222% 0.26899 299.463);
   --marker-halo: oklch(0.141 0.005 285.823);
   --province-stroke: oklch(0.38 0.004 285);
+
+  /* Measured against the dark --background / --card: warning 10.35 / 9.23,
+     error 7.12 / 6.34. */
+  --warning: oklch(0.80 0.13 62);
+  --error: oklch(0.72 0.19 22.216);
 }
 
 @layer base {
@@ -205,6 +229,24 @@
   }
   html {
     @apply font-sans;
+  }
+}
+/* The pane mounts on selection rather than sitting empty, so entry is an
+   animation, not a transition — there is no previous state to move from. */
+@keyframes detail-pane-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--pane-enter-shift));
+  }
+}
+
+.detail-pane {
+  animation: detail-pane-in var(--pane-enter-dur) ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .detail-pane {
+    animation: none;
   }
 }
 

@@ -259,12 +259,12 @@ export function ZonaMap({
         >
           <p className="text-sm font-medium">
             {hasAnyData
-              ? 'Tidak ada lokasi pada wilayah atau filter ini.'
+              ? 'Tidak ada data lokasi pada wilayah atau filter ini.'
               : 'Belum ada data lokasi.'}
           </p>
           <p className="mt-1 text-[12px] text-muted-foreground">
             {hasAnyData
-              ? 'Coba naik satu tingkat wilayah atau ubah filter di panel kiri.'
+              ? 'Silahkan klik pada area lainnya.'
               : 'Jalankan pemindaian Places dan geocode pelanggan — lihat runbook.'}
           </p>
         </div>

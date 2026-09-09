@@ -20,6 +20,9 @@ export function DetailPanel({
   onSelectMarker: (id: string) => void
   onDrill: (area: Area | null) => void
 }) {
+  // No empty state: the pane only mounts once there is something to show, so
+  // the caller has already decided which of these two branches applies.
+  // See detailPaneState in lib/zonasi/client/detailPane.ts.
   if (marker) return <MarkerDetail marker={marker} />
   if (area) {
     return (
@@ -31,11 +34,7 @@ export function DetailPanel({
       />
     )
   }
-  return (
-    <p className="text-sm leading-relaxed text-muted-foreground">
-      Pilih wilayah atau lokasi pada peta untuk melihat detail.
-    </p>
-  )
+  return null
 }
 
 function Field({

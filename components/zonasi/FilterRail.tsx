@@ -74,10 +74,7 @@ export function FilterRail({
           <ZoneKey token="var(--color-zone-customer)" mix={16} label="Hanya Customer" />
           <ZoneKey token={null} mix={0} label="Belum ada data" />
         </ul>
-        <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
-          Makin pekat warna pada peta, makin banyak prospek yang dapat di kunjungi
-          ({labels[1]} – {labels[labels.length - 1]}).
-        </p>
+        
       </section>
 
       <button
@@ -101,7 +98,7 @@ export function FilterRail({
             boxShadow: 'inset 0 0 0 2px var(--color-marker-prospect)',
           }}
         />
-        Belum digarap
+        Prospek Area
         <span className="ml-auto font-mono">{nf.format(whitespaceCount)}</span>
       </button>
 

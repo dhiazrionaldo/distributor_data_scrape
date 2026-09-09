@@ -7,12 +7,14 @@ import { useZones, useZonasiState } from '@/lib/zonasi/client/useZones'
 import { readDrill } from '@/lib/zonasi/client/useDrillDown'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import { summarize } from '@/lib/zonasi/query/summarize'
+import { detailPaneState } from '@/lib/zonasi/client/detailPane'
 import type { ZonesPayload } from '@/lib/zonasi/query/summarize'
 import type { Area } from '@/lib/zonasi/types'
 import { ZonaMap } from './ZonaMap'
 import { FilterRail } from './FilterRail'
 import { DetailPanel } from './DetailPanel'
 import { ReviewQueue } from './ReviewQueue'
+import { ScanControl } from './ScanControl'
 import { MapModeToggle, type MapMode } from './MapModeToggle'
 
 // Leaflet touches `window` at import time, so it must not render on the
@@ -97,6 +99,19 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
     [data],
   )
 
+  const pane = detailPaneState({
+    reviewOpen,
+    marker: selectedMarker,
+    area: selectedArea,
+  })
+
+  // The pane floats over the map, so it needs a visible way out; Escape alone
+  // is not discoverable. Same one-step-up behaviour as the Escape handler.
+  const closePane = useCallback(() => {
+    if (reviewOpen) setReviewOpen(false)
+    else patch({ sel: null })
+  }, [reviewOpen, patch])
+
   const onDrill = useCallback((area: Area | null) => {
     setReviewOpen(false)
     if (!area) {
@@ -168,6 +183,8 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
                   data.lastRun?.finishedAt ?? null,
                 )}`}
           </span>
+          {/* Free: re-reads the database. The paid Places sweep is Pindai. */}
+          <ScanControl onFinished={() => void refresh()} />
           <button
             type="button"
             onClick={() => void refresh()}
@@ -178,10 +195,12 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
         </div>
       </header>
 
-      {/* The map column is minmax(0,1fr) so it absorbs the squeeze; the
-          side panels shrink with the viewport instead of overflowing it.
-          Below lg the detail panel becomes an overlay (see below). */}
-      <div className="relative grid min-h-0 grid-cols-[minmax(190px,240px)_minmax(0,1fr)] lg:grid-cols-[minmax(200px,260px)_minmax(0,1fr)_minmax(280px,340px)]">
+      {/* Two columns at every width: filters, then map. The detail pane is an
+          overlay rather than a third column, so the map never changes width.
+          That matters — ZonaMap keys its pan/zoom on the container size, so a
+          reflow here would reset the view (and hide markers at low zoom) on
+          the very click that opened the pane. */}
+      <div className="relative grid min-h-0 grid-cols-[minmax(190px,240px)_minmax(0,1fr)] lg:grid-cols-[minmax(200px,260px)_minmax(0,1fr)]">
         <aside className="min-h-0 overflow-y-auto border-r border-border bg-sidebar p-4">
           <FilterRail
             data={data}
@@ -224,29 +243,48 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
           <MapModeToggle mode={mode} onChange={setMode} />
         </main>
 
-        {/* Third column on lg+. Below that the grid has only two columns, so
-            it floats over the map's right edge — and only when there is
-            something to show, so it never covers the map for nothing. */}
-        <aside
-          className={
-            'min-h-0 overflow-y-auto border-l border-border bg-card p-5 ' +
-            'max-lg:absolute max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 ' +
-            'max-lg:w-[min(340px,80vw)] max-lg:shadow-lg ' +
-            (reviewOpen || selectedMarker || selectedArea ? '' : 'max-lg:hidden')
-          }
-        >
-          {reviewOpen ? (
-            <ReviewQueue items={reviewItems} onDecided={() => void refresh()} />
-          ) : (
-            <DetailPanel
-              marker={selectedMarker}
-              area={selectedArea}
-              areaMarkers={areaMarkers}
-              onSelectMarker={(id) => patch({ sel: `marker:${id}` })}
-              onDrill={onDrill}
-            />
-          )}
-        </aside>
+        {/* Mounted only when it has something to show, at every width — an
+            empty pane would cover the map to say nothing. */}
+        {pane.open && (
+          <aside
+            className={
+              'detail-pane absolute inset-y-0 right-0 z-20 flex min-h-0 flex-col ' +
+              'w-[min(340px,80vw)] border-l border-border bg-card shadow-lg'
+            }
+          >
+            <div className="flex justify-end px-2 pt-2">
+              <button
+                type="button"
+                onClick={closePane}
+                aria-label="Tutup panel"
+                className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                  <path
+                    d="M4 4l8 8M12 4l-8 8"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+              {pane.content === 'review' ? (
+                <ReviewQueue items={reviewItems} onDecided={() => void refresh()} />
+              ) : (
+                <DetailPanel
+                  marker={selectedMarker}
+                  area={selectedArea}
+                  areaMarkers={areaMarkers}
+                  onSelectMarker={(id) => patch({ sel: `marker:${id}` })}
+                  onDrill={onDrill}
+                />
+              )}
+            </div>
+          </aside>
+        )}
       </div>
     </div>
   )
