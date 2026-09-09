@@ -207,3 +207,19 @@
     @apply font-sans;
   }
 }
+
+/* The zone summary band's strip of children.
+   The last chip fades out at the right edge, so a scrollable strip reads as
+   continuing rather than as ending. When nothing overflows, the masked strip
+   is empty background and the fade is invisible — no measurement needed.
+   The native scrollbar is hidden because it would eat a sixth of a 76px band;
+   the fade and the partially-visible chip are the affordance. */
+.zone-band-scroll {
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+
+.zone-band-scroll::-webkit-scrollbar {
+  display: none;
+}

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { buildZoneSummary } from './zoneSummary'
+import type { ZoneRow } from './zoneSummary'
 import type { DrillState } from './useDrillDown'
 import type { Marker } from '@/lib/zonasi/query/summarize'
 
@@ -39,7 +40,7 @@ const NATIONAL: DrillState = {
   level: 'province', areaCode: null, islandCode: null, trail: [],
 }
 
-const rowFor = (rows: { code: string }[], code: string) =>
+const rowFor = (rows: ZoneRow[], code: string) =>
   rows.find((r) => r.code === code)
 
 describe('buildZoneSummary — national', () => {
