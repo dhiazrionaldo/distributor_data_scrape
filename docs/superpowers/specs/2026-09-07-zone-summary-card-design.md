@@ -240,7 +240,9 @@ below is untouched.
 | Chip | ~132px `button` per child: name 12px truncated, prospek 18px / 600 mono, pelanggan 12px mono |
 | Chip bar | 3px fill, width = `share`, `color-mix(in oklch, var(--color-zone-prospect) 30%, transparent)` |
 | Whitespace chip | 2px left edge in `--color-marker-prospect` |
-| Scroller | `overflow-x-auto` with a right-edge fade mask; every chip stays keyboard reachable |
+| Scroller | `overflow-x-auto`, native scrollbar hidden (it would eat a sixth of the band) |
+| Scrolling | a vertical wheel over the band moves it sideways; `‹ ›` buttons appear at an end only while that end continues, moving three chips a click |
+| Edge fade | 28px, applied only to an end that actually continues, so it never implies content that is not there |
 
 Brand rule from `docs/brand-guidelines.md` holds: emerald means MGF presence
 and nothing else, the band's ground stays neutral, and every colour goes
@@ -251,7 +253,17 @@ through a token — no raw hex.
 - A chip is a `button` that drills into that child (island → island view,
   area → its children).
 - Chips are keyboard reachable in document order; focusing one scrolls it
-  into view, which is what `overflow-x-auto` does natively.
+  into view, which is what `overflow-x-auto` does natively. The arrows are a
+  mouse affordance only — `tabIndex={-1}` and `aria-hidden`, because they are a
+  second route to something tabbing already does.
+- The wheel listener must be non-passive: React's `onWheel` cannot call
+  `preventDefault`, and without it a mouse cannot move the strip at all — the
+  band sits in a viewport that does not scroll and the scrollbar is hidden.
+- No `scroll-behavior: smooth` on the scroller: it would also smooth the wheel
+  handler's direct `scrollLeft` writes and make a wheel feel laggy. Only the
+  arrows ask for smooth scrolling.
+- Changing zone resets `scrollLeft` to 0. A new zone is a new list, and staying
+  scrolled into the middle of it would hide the highest-ranked children.
 - The band is `aria-live="polite"` on the totals line, so switching a filter
   is announced rather than silently changing numbers.
 - Escape's existing ladder is untouched.
@@ -262,8 +274,7 @@ through a token — no raw hex.
   pelanggan`, and a single muted line where the chips would be — no chips,
   no bars.
 - All rows zero: chips still render, every `share` is 0, no bars drawn.
-- Few enough chips to fit: the scroller simply does not scroll, and the
-  right-edge fade is not drawn.
+- Few enough chips to fit: no arrows, no fade, nothing to scroll.
 
 ## Testing
 
