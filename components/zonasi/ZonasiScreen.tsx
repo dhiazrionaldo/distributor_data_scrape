@@ -4,17 +4,20 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
 import { useZones, useZonasiState } from '@/lib/zonasi/client/useZones'
-import { readDrill } from '@/lib/zonasi/client/useDrillDown'
+import { readDrill, type Crumb } from '@/lib/zonasi/client/useDrillDown'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
+import { islandByCode } from '@/lib/zonasi/geo/islands'
 import { summarize } from '@/lib/zonasi/query/summarize'
+import { buildZoneSummary } from '@/lib/zonasi/client/zoneSummary'
+import type { ZoneRow } from '@/lib/zonasi/client/zoneSummary'
 import { detailPaneState } from '@/lib/zonasi/client/detailPane'
 import type { ZonesPayload } from '@/lib/zonasi/query/summarize'
-import type { Area } from '@/lib/zonasi/types'
 import { ZonaMap } from './ZonaMap'
 import { FilterRail } from './FilterRail'
 import { DetailPanel } from './DetailPanel'
 import { ReviewQueue } from './ReviewQueue'
 import { ScanControl } from './ScanControl'
+import { ZoneSummaryCard } from './ZoneSummaryCard'
 import { MapModeToggle, type MapMode } from './MapModeToggle'
 
 // Leaflet touches `window` at import time, so it must not render on the
@@ -57,10 +60,14 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
     })
   }, [data, filters])
 
-  // Markers inside the area currently on screen. Deeper levels are summarised
+  // Markers inside the zone currently on screen. Deeper levels are summarised
   // from the same array the payload already shipped — no round trip.
   const scopedMarkers = useMemo(() => {
-    if (drill.areaCode === null) return visibleMarkers
+    if (drill.areaCode === null) {
+      if (drill.islandCode === null) return visibleMarkers
+      const inIsland = new Set(islandByCode(drill.islandCode)?.provinces ?? [])
+      return visibleMarkers.filter((m) => inIsland.has(m.provinceCode))
+    }
     const key = drill.level === 'kabupaten' ? 'provinceCode' : 'kabCode'
     return visibleMarkers.filter((m) => m[key] === drill.areaCode)
   }, [visibleMarkers, drill])
@@ -68,6 +75,14 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
   const areas = useMemo(
     () => summarize(scopedMarkers, drill.level, drill.areaCode),
     [scopedMarkers, drill],
+  )
+
+  // Fed the FILTER-VISIBLE, UN-SCOPED array on purpose: buildZoneSummary does
+  // its own scoping from `drill`, so the band and the map cannot disagree
+  // about which zone is open.
+  const summary = useMemo(
+    () => buildZoneSummary({ markers: visibleMarkers, drill }),
+    [visibleMarkers, drill],
   )
 
   const selectedMarker = useMemo(
@@ -112,16 +127,42 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
     else patch({ sel: null })
   }, [reviewOpen, patch])
 
-  const onDrill = useCallback((area: Area | null) => {
+  // One function for every way of moving: a breadcrumb, a polygon, a filter
+  // rail entry, a band chip, and Escape. `island` is only ever set at the
+  // island view — below it the island is derived, and carrying it in the URL
+  // as well would be a second source for one fact.
+  const onNavigate = useCallback((crumb: Crumb | null) => {
     setReviewOpen(false)
-    if (!area) {
-      patch({ level: null, area: null, sel: null }, 'push')
+    if (!crumb) {
+      patch({ level: null, area: null, island: null, sel: null }, 'push')
       return
     }
-    const next = childLevel(area.level)
+    if (crumb.kind === 'island') {
+      patch({ level: null, area: null, island: crumb.code, sel: null }, 'push')
+      return
+    }
+    const next = childLevel(crumb.area.level)
     if (!next) return
-    patch({ level: next, area: area.code, sel: null }, 'push')
+    patch(
+      { level: next, area: crumb.area.code, island: null, sel: null },
+      'push',
+    )
   }, [patch])
+
+  /** A band chip: an island opens the island view, an area drills into it. */
+  const onPickRow = useCallback((row: ZoneRow) => {
+    if (row.kind === 'island') {
+      // Resolved rather than cast: ZoneRow.code is a plain string because a
+      // row may be either, and the lookup is what proves which.
+      const island = islandByCode(row.code)
+      if (island) {
+        onNavigate({ kind: 'island', code: island.code, name: island.name })
+      }
+      return
+    }
+    const area = areaByCode(row.code)
+    if (area) onNavigate({ kind: 'area', area })
+  }, [onNavigate])
 
   // Escape climbs one level at a time: review panel, then marker, then one
   // step up the drill-down.
@@ -133,14 +174,14 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
       } else if (selection?.kind === 'marker') {
         patch({ sel: null })
       } else if (drill.trail.length > 0) {
-        onDrill(drill.trail[drill.trail.length - 2] ?? null)
+        onNavigate(drill.trail[drill.trail.length - 2] ?? null)
       } else if (selection) {
         patch({ sel: null })
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selection, patch, reviewOpen, drill, onDrill])
+  }, [selection, patch, reviewOpen, drill, onNavigate])
 
   if (error) {
     return (
@@ -209,38 +250,56 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
             filters={filters}
             reviewOpen={reviewOpen}
             onToggle={(key, on) => patch({ [key]: on ? null : '0' })}
-            onArea={(code) => onDrill(code ? areaByCode(code) : null)}
+            onArea={(code) => {
+              const area = code ? areaByCode(code) : null
+              onNavigate(area ? { kind: 'area', area } : null)
+            }}
             onWhitespace={(on) => patch({ ws: on ? '1' : null })}
             onOpenReview={() => setReviewOpen((v) => !v)}
           />
         </aside>
 
-        <main className="relative min-h-0 bg-background">
-          {mode === 'zona' ? (
-            <ZonaMap
-              areas={areas}
-              markers={scopedMarkers}
-              drill={drill}
-              selection={selection}
-              whitespaceOnly={filters.whitespaceOnly}
-              hasAnyData={data.markers.length > 0}
-              onSelect={(s) => {
-                setReviewOpen(false)
-                patch({ sel: s ? `${s.kind}:${s.id}` : null })
-              }}
-              onDrill={onDrill}
-            />
-          ) : (
-            <PetaMap
-              markers={scopedMarkers}
-              selection={selection}
-              onSelect={(s) => {
-                setReviewOpen(false)
-                patch({ sel: `${s.kind}:${s.id}` })
-              }}
-            />
-          )}
-          <MapModeToggle mode={mode} onChange={setMode} />
+        {/* The single column is spelled out rather than left implicit. An
+            implicit grid column is auto-sized to max-content, so the band's
+            strip of chips would size the column — 17 kabupaten chips widened
+            the map to 2440px and squashed it flat. minmax(0,1fr) caps the
+            column at the space available and lets the strip scroll instead. */}
+        <main className="relative grid min-h-0 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] bg-background">
+          <ZoneSummaryCard
+            summary={summary}
+            paneOpen={pane.open}
+            onPick={onPickRow}
+          />
+
+          {/* The map owns its own positioning context: the mode toggle and the
+              breadcrumb are absolute against the MAP, not against the band. */}
+          <div className="relative min-h-0">
+            {mode === 'zona' ? (
+              <ZonaMap
+                areas={areas}
+                markers={scopedMarkers}
+                drill={drill}
+                selection={selection}
+                whitespaceOnly={filters.whitespaceOnly}
+                hasAnyData={data.markers.length > 0}
+                onSelect={(s) => {
+                  setReviewOpen(false)
+                  patch({ sel: s ? `${s.kind}:${s.id}` : null })
+                }}
+                onNavigate={onNavigate}
+              />
+            ) : (
+              <PetaMap
+                markers={scopedMarkers}
+                selection={selection}
+                onSelect={(s) => {
+                  setReviewOpen(false)
+                  patch({ sel: `${s.kind}:${s.id}` })
+                }}
+              />
+            )}
+            <MapModeToggle mode={mode} onChange={setMode} />
+          </div>
         </main>
 
         {/* Mounted only when it has something to show, at every width — an
@@ -279,7 +338,9 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
                   area={selectedArea}
                   areaMarkers={areaMarkers}
                   onSelectMarker={(id) => patch({ sel: `marker:${id}` })}
-                  onDrill={onDrill}
+                  onDrill={(area) =>
+                    onNavigate(area ? { kind: 'area', area } : null)
+                  }
                 />
               )}
             </div>

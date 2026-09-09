@@ -25,7 +25,7 @@ export function ZoneSummaryCard({
   return (
     <div
       className={
-        'flex h-19 items-stretch border-b border-border bg-card ' +
+        'flex h-[76px] items-stretch border-b border-border bg-card ' +
         // The detail pane is an overlay spanning the whole row, so it would
         // cover the right end of the strip. Padding reflows the CONTENT, never
         // the height, so the map below is untouched.

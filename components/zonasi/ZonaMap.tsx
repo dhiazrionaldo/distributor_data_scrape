@@ -6,14 +6,16 @@ import {
 } from '@/lib/zonasi/client/projection'
 import type { AreaFeature } from '@/lib/zonasi/client/projection'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
-import { useGeometry, type DrillState } from '@/lib/zonasi/client/useDrillDown'
+import { islandByCode } from '@/lib/zonasi/geo/islands'
 import {
-  IDENTITY, MIN_K, clampView, zoomAt, panBy, fitBox, transformOf,
+  useGeometry, crumbName, type DrillState, type Crumb,
+} from '@/lib/zonasi/client/useDrillDown'
+import {
+  IDENTITY, MIN_K, clampView, zoomAt, panBy, fitBox, unionBox, transformOf,
 } from '@/lib/zonasi/client/viewport'
-import type { View } from '@/lib/zonasi/client/viewport'
+import type { Box, View } from '@/lib/zonasi/client/viewport'
 import type { Marker, AreaSummary, Presence } from '@/lib/zonasi/query/summarize'
 import type { Selection } from '@/lib/zonasi/client/useZones'
-import type { Area } from '@/lib/zonasi/types'
 import { Breadcrumb } from './Breadcrumb'
 
 /** Fallback until the container reports its size (first paint, and SSR). */
@@ -72,11 +74,11 @@ interface Props {
   whitespaceOnly: boolean
   hasAnyData: boolean
   onSelect: (s: Selection | null) => void
-  onDrill: (area: Area | null) => void
+  onNavigate: (crumb: Crumb | null) => void
 }
 
 export function ZonaMap({
-  areas, markers, drill, selection, whitespaceOnly, hasAnyData, onSelect, onDrill,
+  areas, markers, drill, selection, whitespaceOnly, hasAnyData, onSelect, onNavigate,
 }: Props) {
   const { collection, loading, error } = useGeometry(drill.level, drill.areaCode)
   const svgRef = useRef<SVGSVGElement>(null)
@@ -120,14 +122,14 @@ export function ZonaMap({
     }
   }, [])
 
-  // The view is keyed by the level on screen and derived, not reset in an
+  // The view is keyed by the zone on screen and derived, not reset in an
   // effect: drilling refits the projection, so the old pan/zoom is meaningless
-  // and must not be carried across.
-  const viewKey = `${drill.level}:${drill.areaCode ?? ''}:${W}x${H}`
+  // and must not be carried across. The island belongs in the key because it
+  // reframes the same geometry.
+  const viewKey = `${drill.level}:${drill.areaCode ?? ''}:${drill.islandCode ?? ''}:${W}x${H}`
   const [stored, setStored] = useState<View & { key: string }>({
     key: viewKey, ...IDENTITY,
   })
-  const view: View = stored.key === viewKey ? stored : IDENTITY
 
   const setView = useCallback(
     (next: View) => setStored({ key: viewKey, ...next }),
@@ -138,6 +140,31 @@ export function ZonaMap({
     () => (collection ? buildProjectionFor(collection, W, H) : null),
     [collection, W, H],
   )
+
+  /** The provinces framed and kept bright, or null when no island is open. */
+  const islandProvinces = useMemo(() => {
+    // Only the island VIEW itself: once an area is drilled the geometry is
+    // already that area's children and there is nothing to dim.
+    if (drill.areaCode !== null || drill.islandCode === null) return null
+    const island = islandByCode(drill.islandCode)
+    return island ? new Set(island.provinces) : null
+  }, [drill.areaCode, drill.islandCode])
+
+  // An island has no geometry file, so its extent is the union of its member
+  // provinces' PROJECTED bounds — fitBox takes viewBox coordinates, not lon/lat.
+  const islandBox = useMemo<Box | null>(() => {
+    if (!proj || !islandProvinces) return null
+    const boxes = proj.features
+      .filter((f) => islandProvinces.has(codeOfFeature(f as AreaFeature, 'province')))
+      .map((f) => proj.bounds(f as AreaFeature))
+      .filter((b) => b.every(Number.isFinite))
+    return unionBox(boxes)
+  }, [proj, islandProvinces])
+
+  // Derived, never assigned in an effect: the fitted island is simply where
+  // this view key starts, so a manual pan afterwards still survives.
+  const base = islandBox ? fitBox(islandBox, W, H) : IDENTITY
+  const view: View = stored.key === viewKey ? stored : base
 
   const byCode = useMemo(() => new Map(areas.map((a) => [a.code, a])), [areas])
 
@@ -168,13 +195,13 @@ export function ZonaMap({
       const factor = Math.exp(-e.deltaY * 0.002)
       setStored((v) => ({
         key: viewKey,
-        ...zoomAt(v.key === viewKey ? v : IDENTITY, px, py, factor, W, H),
+        ...zoomAt(v.key === viewKey ? v : base, px, py, factor, W, H),
       }))
     }
 
     svg.addEventListener('wheel', onWheel, { passive: false })
     return () => svg.removeEventListener('wheel', onWheel)
-  }, [toSvg, viewKey, W, H])
+  }, [toSvg, viewKey, base, W, H])
 
   const drag = useRef<{ x: number; y: number; moved: number } | null>(null)
   const [panning, setPanning] = useState(false)
@@ -237,7 +264,7 @@ export function ZonaMap({
 
   return (
     <div ref={boxRef} className="relative h-full w-full">
-      <Breadcrumb trail={drill.trail} onNavigate={onDrill} />
+      <Breadcrumb trail={drill.trail} onNavigate={onNavigate} />
 
       {error && (
         <p
@@ -279,7 +306,7 @@ export function ZonaMap({
         aria-label={
           drill.trail.length === 0
             ? 'Peta zona distributor dan prosesor kaca Indonesia'
-            : `Peta wilayah ${drill.trail[drill.trail.length - 1].name}`
+            : `Peta wilayah ${crumbName(drill.trail[drill.trail.length - 1])}`
         }
         style={{
           cursor: panning ? 'grabbing' : view.k > MIN_K ? 'grab' : 'default',
@@ -305,13 +332,16 @@ export function ZonaMap({
             const isWhitespace = summary?.whitespace ?? false
 
             // Dimmed, never removed: hiding polygons leaves holes in the
-            // coastline and the country stops being readable.
-            const dim = whitespaceOnly && !isWhitespace
+            // coastline and the country stops being readable. A dimmed
+            // province keeps its true national numbers, so clicking one still
+            // tells the truth — and drills normally.
+            const outsideIsland = islandProvinces !== null && !islandProvinces.has(code)
+            const dim = (whitespaceOnly && !isWhitespace) || outsideIsland
 
             const activate = () => {
               onSelect({ kind: 'area', id: code })
               const area = areaByCode(code)
-              if (canDrill && area) onDrill(area)
+              if (canDrill && area) onNavigate({ kind: 'area', area })
             }
 
             return (

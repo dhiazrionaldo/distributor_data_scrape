@@ -1,31 +1,36 @@
 'use client'
 
-import type { Area } from '@/lib/zonasi/types'
+import { crumbName, type Crumb } from '@/lib/zonasi/client/useDrillDown'
 
 export function Breadcrumb({
   trail, onNavigate,
 }: {
-  trail: Area[]
-  onNavigate: (area: Area | null) => void
+  trail: Crumb[]
+  onNavigate: (crumb: Crumb | null) => void
 }) {
   return (
     <nav
       aria-label="Navigasi wilayah"
       className="absolute left-3 top-3 z-10 flex items-center gap-1 rounded-md border border-border bg-card/90 px-2 py-1 text-[12px] backdrop-blur"
     >
-      <Crumb
+      {/* The nation is rendered here rather than carried in the trail, so the
+          crumb union stays exactly two cases and going home is null. */}
+      <CrumbLink
         label="Indonesia"
         onClick={() => onNavigate(null)}
         last={trail.length === 0}
       />
-      {trail.map((a, i) => (
-        <span key={a.code} className="flex items-center gap-1">
+      {trail.map((c, i) => (
+        <span
+          key={c.kind === 'island' ? `island:${c.code}` : `area:${c.area.code}`}
+          className="flex items-center gap-1"
+        >
           <span aria-hidden className="text-muted-foreground">
             /
           </span>
-          <Crumb
-            label={a.name}
-            onClick={() => onNavigate(a)}
+          <CrumbLink
+            label={crumbName(c)}
+            onClick={() => onNavigate(c)}
             last={i === trail.length - 1}
           />
         </span>
@@ -34,7 +39,7 @@ export function Breadcrumb({
   )
 }
 
-function Crumb({
+function CrumbLink({
   label, onClick, last,
 }: { label: string; onClick: () => void; last: boolean }) {
   // The last crumb is text, not a button: clicking where you already are does
