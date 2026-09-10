@@ -57,10 +57,13 @@ describe('trimHistory', () => {
   // The API rejects a history that opens on an assistant turn, and slicing
   // the tail can easily land on one.
   it('never starts on an assistant turn', () => {
-    const msgs = Array.from({ length: MAX_HISTORY + 5 }, (_, i) =>
+    const msgs = Array.from({ length: MAX_HISTORY + 4 }, (_, i) =>
       i % 2 === 0 ? bot(i) : user(i),
     )
-    expect(trimHistory(msgs)[0].role).toBe('user')
+    const result = trimHistory(msgs)
+    expect(result).not.toHaveLength(0)
+    expect(result[0].role).toBe('user')
+    expect(result.length).toBeLessThan(msgs.slice(-MAX_HISTORY).length)
   })
 
   it('returns empty rather than an assistant-only history', () => {
