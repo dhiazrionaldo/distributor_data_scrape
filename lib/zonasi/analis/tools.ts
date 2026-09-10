@@ -92,7 +92,10 @@ export const TOOL_DEFS: Anthropic.Tool[] = [
     name: 'search_companies',
     description:
       'Find companies by name across the whole country. Use this to check ' +
-      'whether a specific company appears in our data.',
+      'whether a specific company appears in our data. Includes companies ' +
+      'with no confirmed location on the map (located: "none"); those are ' +
+      'excluded from every area-based tool\'s counts, so do not attribute ' +
+      'them to a territory.',
     input_schema: {
       type: 'object',
       properties: {
@@ -151,6 +154,10 @@ function notFound(code: string): ToolOutcome {
   )
 }
 
+function badRequest(message: string, summary: string): ToolOutcome {
+  return ok({ error: message }, summary)
+}
+
 /** Markers a polygon actually claimed, so tool counts match the map's. */
 function locatedIn(markers: Marker[], level: AreaLevel, code: string): Marker[] {
   const field = CODE_FIELD[level]
@@ -169,6 +176,8 @@ function company(m: Marker) {
     rating: m.rating,
     ratingCount: m.ratingCount,
     provinceCode: m.provinceCode,
+    // 'none' here means unmapped: search_companies returns these, area tools don't.
+    located: m.located,
   }
 }
 
@@ -184,9 +193,49 @@ function clamp(n: unknown, fallback: number, max: number): number {
     : fallback
 }
 
+const VALID_LEVELS: AreaLevel[] = ['province', 'kabupaten', 'kecamatan']
+
 function listAreas(input: Record<string, unknown>, ctx: ToolContext): ToolOutcome {
-  const level = input.level as AreaLevel
+  const levelInput = input.level
+  if (typeof levelInput !== 'string' || !VALID_LEVELS.includes(levelInput as AreaLevel)) {
+    return badRequest(
+      `Level "${String(levelInput)}" tidak dikenal. Gunakan "province", "kabupaten", atau "kecamatan".`,
+      `level tidak dikenal: ${String(levelInput)}`,
+    )
+  }
+  const level = levelInput as AreaLevel
   const parentCode = typeof input.parentCode === 'string' ? input.parentCode : null
+
+  // summarize() enumerates childrenOf(parentCode) — whose level the parent
+  // fixes — but buckets counts under `level`. Province codes are name slugs
+  // and kab/kec codes are numeric, so a mismatch doesn't partially collide:
+  // every lookup misses and the result is a confident all-zero, not a
+  // visible error. Reject the mismatch instead of summarizing it.
+  if (parentCode === null) {
+    if (level !== 'province') {
+      return badRequest(
+        `Tanpa parentCode, level harus "province" (wilayah nasional).`,
+        `level tidak cocok: ${level}`,
+      )
+    }
+  } else {
+    const parent = areaByCode(parentCode)
+    if (!parent) return notFound(parentCode)
+    const expected = childLevel(parent.level)
+    if (!expected) {
+      return badRequest(
+        `Wilayah "${parentCode}" sudah level terdalam (kecamatan) dan tidak punya anak wilayah.`,
+        `parentCode tanpa anak: ${parentCode}`,
+      )
+    }
+    if (level !== expected) {
+      return badRequest(
+        `Level "${level}" tidak cocok dengan anak dari "${parentCode}"; gunakan level "${expected}".`,
+        `level tidak cocok: ${level}`,
+      )
+    }
+  }
+
   const areas = summarize(ctx.payload.markers, level, parentCode)
   return ok(
     { level, parentCode, areas },

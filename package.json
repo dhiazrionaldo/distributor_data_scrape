@@ -13,6 +13,7 @@
     "build:geo": "tsx --env-file-if-exists=.env scripts/build-geo.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.124.0",
     "@base-ui/react": "^1.7.0",
     "@turf/boolean-point-in-polygon": "^7.4.0",
     "class-variance-authority": "^0.7.1",

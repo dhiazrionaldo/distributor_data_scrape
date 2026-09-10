@@ -56,6 +56,34 @@ describe('list_areas', () => {
     const bekasi = out.areas.find((a: { code: string }) => a.code === '32.16')
     expect(bekasi).toMatchObject({ prospects: 2, whitespace: false })
   })
+
+  // A level/parentCode mismatch must error, not return well-formed zeros:
+  // summarize() enumerates children at the parent's fixed level but buckets
+  // counts under the requested level, so a mismatch silently misses every
+  // lookup. Assert an error result, not `out.areas` with all-zero rows.
+  it('rejects a bare kecamatan level with no parentCode', () => {
+    const out = parse('list_areas', { level: 'kecamatan' })
+    expect(out.error).toBeTruthy()
+    expect(out.areas).toBeUndefined()
+  })
+
+  it('rejects a bare kabupaten level with no parentCode', () => {
+    const out = parse('list_areas', { level: 'kabupaten' })
+    expect(out.error).toBeTruthy()
+    expect(out.areas).toBeUndefined()
+  })
+
+  it('rejects a level that does not match the parent\'s child level', () => {
+    const out = parse('list_areas', { level: 'province', parentCode: 'jawa-barat' })
+    expect(out.error).toBeTruthy()
+    expect(out.areas).toBeUndefined()
+  })
+
+  it('reports not found for an unknown parentCode rather than zero rows', () => {
+    const out = parse('list_areas', { level: 'kabupaten', parentCode: 'tidak-ada' })
+    expect(out.error).toContain('tidak ditemukan')
+    expect(out.areas).toBeUndefined()
+  })
 })
 
 describe('list_companies', () => {
@@ -110,6 +138,15 @@ describe('search_companies', () => {
   it('returns an empty list rather than an error when nothing matches', () => {
     const out = parse('search_companies', { query: 'zzzz' })
     expect(out.companies).toEqual([])
+  })
+
+  // Unlike list_companies/get_area/data_overview, search must not drop
+  // markers no polygon claimed — but it must flag them, so the model doesn't
+  // attribute an unmapped company to a territory whose counts exclude it.
+  it('includes unmapped companies, flagged with located: "none"', () => {
+    const out = parse('search_companies', { query: 'Terpetakan' })
+    expect(out.companies).toHaveLength(1)
+    expect(out.companies[0]).toMatchObject({ name: 'PT Tak Terpetakan', located: 'none' })
   })
 })
 
