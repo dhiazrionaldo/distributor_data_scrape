@@ -395,8 +395,12 @@ describe('buildBrief', () => {
   it('lists every province, including empty ones', () => {
     // childrenOf(null) is the full national set; an empty province is
     // information, not absence of data.
+    //
+    // Exact, not a lower bound: 38 provinces + 1 column header. A `> 30`
+    // assertion would pass while silently dropping 8 provinces, which is the
+    // one thing this test exists to catch.
     const lines = buildBrief(payload).split('\n').filter((l) => l.includes('|'))
-    expect(lines.length).toBeGreaterThan(30)
+    expect(lines.length).toBe(39)
   })
 })
 ```
@@ -609,7 +613,19 @@ describe('get_area', () => {
     const out = parse('get_area', { code: '32.16' })
     expect(out.area).toMatchObject({ code: '32.16', prospects: 2, customers: 1 })
     expect(out.ancestors.map((a: { code: string }) => a.code)).toContain('jawa-barat')
-    expect(Array.isArray(out.children)).toBe(true)
+    // Exact, not `Array.isArray`: Kab. Bekasi has 23 kecamatan in the shipped
+    // geo index, and every one must survive to the model — an empty array
+    // would satisfy a shape-only check while telling the model nothing.
+    expect(out.children).toHaveLength(23)
+    expect(out.children.every((c: { level: string }) => c.level === 'kecamatan')).toBe(true)
+  })
+
+  // '32.16.19' is Kec. Cikarang Selatan, the deepest level — childLevel()
+  // returns null there, and the tool must yield [] rather than throwing.
+  it('returns no children for a kecamatan, the deepest level', () => {
+    const kec = parse('get_area', { code: '32.16.19' })
+    expect(kec.area).toMatchObject({ code: '32.16.19', level: 'kecamatan' })
+    expect(kec.children).toEqual([])
   })
 
   it('reports not found rather than throwing', () => {
@@ -630,8 +646,27 @@ describe('runTool', () => {
     expect(parse('tidak_ada_tool', {}).error).toBeTruthy()
   })
 
-  it('gives every outcome an Indonesian activity summary', () => {
-    expect(runTool('list_areas', { level: 'province' }, ctx).summary).toMatch(/[a-z]/)
+  // The summary is what the panel shows while the loop runs, so every tool
+  // must produce a real one. `toMatch(/[a-z]/)` would pass on the
+  // unknown-tool fallback and on any stray English string.
+  it('gives every tool a non-empty Indonesian activity summary', () => {
+    const inputs: Record<string, unknown> = {
+      list_areas: { level: 'province' },
+      list_companies: { areaCode: '32.16' },
+      search_companies: { query: 'kaca' },
+      get_area: { code: '32.16' },
+      data_overview: {},
+    }
+    for (const def of TOOL_DEFS) {
+      const { summary } = runTool(def.name, inputs[def.name], ctx)
+      expect(summary.length).toBeGreaterThan(0)
+      expect(summary).not.toContain('tak dikenal')
+    }
+  })
+
+  it('names the area in the summary, so the panel can say where it is looking', () => {
+    expect(runTool('list_companies', { areaCode: '32.16' }, ctx).summary)
+      .toContain('Bekasi')
   })
 })
 ```
