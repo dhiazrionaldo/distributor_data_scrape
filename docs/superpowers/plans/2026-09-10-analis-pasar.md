@@ -2302,7 +2302,7 @@ import { AnalisPanel } from './AnalisPanel'
 const [analisOpen, setAnalisOpen] = useState(false)
 ```
 
-**c.** Add the derived view and label after the `summary` memo:
+**c.** Add the derived view and label immediately **after the `selectedArea` memo** (around line 96). It must come after `selectedMarker` is declared — placing it earlier is a temporal-dead-zone `ReferenceError` on first render:
 
 ```typescript
 // What the chat is looking at. Mirrors the drill-down exactly, so "zona ini"
@@ -2424,7 +2424,7 @@ Open <http://localhost:3000>, click **Analis**, and check each row. These map di
 
 | Ask | Must be true |
 |---|---|
-| "Provinsi mana yang paling banyak prospeknya?" | Names Jawa Barat with 176 prospek. Cross-check against the map's own summary band. |
+| "Provinsi mana yang paling banyak prospeknya?" | Names Jawa Barat first, and its prospect figure equals what the map's own summary band shows for Jawa Barat. Do not expect 176 — that is the total *places* in the province; some are already pelanggan. The property under test is chat/map agreement, not a fixed number. |
 | "Siapa saja prospek di Jambi?" | Real company names from the database. Spot-check three in the detail pane. |
 | "Berapa pelanggan MGF di Bali?" | Matches what the map shows for Bali. |
 | "Kapan data ini terakhir diperbarui?" | Reports the actual last scrape, not a guess. |
