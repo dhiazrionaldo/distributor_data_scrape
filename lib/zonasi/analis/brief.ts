@@ -16,6 +16,8 @@ export function buildBrief(payload: ZonesPayload): string {
 
   const customers = provinces.reduce((n, p) => n + p.customers, 0)
   const prospects = provinces.reduce((n, p) => n + p.prospects, 0)
+  // Derive from the actual rows being printed rather than trust payload.whitespaceCount,
+  // so the brief's count always matches what the table displays.
   const whitespace = provinces.filter((p) => p.whitespace)
 
   const ranked = [...provinces].sort(

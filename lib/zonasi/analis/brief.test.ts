@@ -57,6 +57,7 @@ describe('buildBrief', () => {
     // childrenOf(null) is the full national set; an empty province is
     // information, not absence of data.
     const lines = buildBrief(payload).split('\n').filter((l) => l.includes('|'))
-    expect(lines.length).toBeGreaterThan(30)
+    // 38 provinces + 1 column-header line = 39 lines containing pipes
+    expect(lines.length).toBe(39)
   })
 })
