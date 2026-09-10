@@ -1,0 +1,152 @@
+import { describe, it, expect } from 'vitest'
+import type Anthropic from '@anthropic-ai/sdk'
+import { runAgent, type AgentClient } from './agent'
+import { makeMarker, makePayload } from './fixtures'
+import { MAX_TOOL_ITERATIONS, type AnalisEvent } from './contract'
+
+const payload = makePayload({
+  markers: [makeMarker({ provinceCode: 'jambi', kind: 'prospect' })],
+})
+
+const view = {
+  level: 'province' as const,
+  areaCode: null,
+  islandCode: null,
+  selectedMarkerId: null,
+}
+
+/**
+ * A client that replays a scripted sequence of messages. Text blocks are
+ * emitted as one delta each, which is enough to prove the plumbing.
+ */
+function fakeClient(script: Anthropic.Message[]): AgentClient {
+  let turn = 0
+  return {
+    stream() {
+      const message = script[Math.min(turn, script.length - 1)]
+      turn++
+      return {
+        async *[Symbol.asyncIterator]() {
+          for (const block of message.content) {
+            if (block.type === 'text') {
+              yield {
+                type: 'content_block_delta',
+                index: 0,
+                delta: { type: 'text_delta', text: block.text },
+              } as Anthropic.MessageStreamEvent
+            }
+          }
+        },
+        finalMessage: async () => message,
+      }
+    },
+  }
+}
+
+function msg(
+  content: Anthropic.ContentBlock[],
+  stop_reason: Anthropic.Message['stop_reason'],
+): Anthropic.Message {
+  return {
+    id: 'm', type: 'message', role: 'assistant', model: 'claude-haiku-4-5',
+    content, stop_reason, stop_sequence: null,
+    usage: { input_tokens: 1, output_tokens: 1 },
+  } as Anthropic.Message
+}
+
+const text = (t: string) =>
+  ({ type: 'text', text: t, citations: null }) as Anthropic.ContentBlock
+
+const toolUse = (name: string, input: unknown) =>
+  ({ type: 'tool_use', id: 'tu1', name, input }) as Anthropic.ContentBlock
+
+async function collect(gen: AsyncGenerator<AnalisEvent>): Promise<AnalisEvent[]> {
+  const out: AnalisEvent[] = []
+  for await (const e of gen) out.push(e)
+  return out
+}
+
+const base = { payload, view, areaName: null, messages: [{ role: 'user' as const, content: 'halo' }] }
+
+describe('runAgent', () => {
+  it('streams text and finishes', async () => {
+    const client = fakeClient([msg([text('Halo, ada yang bisa dibantu?')], 'end_turn')])
+    const events = await collect(runAgent({ ...base, client }))
+
+    expect(events.filter((e) => e.type === 'text').map((e) => e.delta).join(''))
+      .toBe('Halo, ada yang bisa dibantu?')
+    expect(events.at(-1)).toEqual({ type: 'done' })
+  })
+
+  it('runs a tool, reports it, then streams the answer', async () => {
+    const client = fakeClient([
+      msg([toolUse('list_areas', { level: 'province' })], 'tool_use'),
+      msg([text('Jambi punya 1 prospek.')], 'end_turn'),
+    ])
+    const events = await collect(runAgent({ ...base, client }))
+
+    const tool = events.find((e) => e.type === 'tool')
+    expect(tool).toMatchObject({ name: 'list_areas' })
+    expect(events.some((e) => e.type === 'text' && e.delta.includes('Jambi'))).toBe(true)
+  })
+
+  it('stops at the loop cap and says the answer is incomplete', async () => {
+    // Always asks for another tool, never finishes.
+    const client = fakeClient([msg([toolUse('data_overview', {})], 'tool_use')])
+    const events = await collect(runAgent({ ...base, client }))
+
+    expect(events.filter((e) => e.type === 'tool')).toHaveLength(MAX_TOOL_ITERATIONS)
+    const err = events.find((e) => e.type === 'error')
+    expect(err?.message).toMatch(/belum selesai/i)
+  })
+
+  it('resumes a paused server-tool turn instead of truncating', async () => {
+    const client = fakeClient([
+      msg([text('sedang mencari…')], 'pause_turn'),
+      msg([text('selesai.')], 'end_turn'),
+    ])
+    const events = await collect(runAgent({ ...base, client }))
+    expect(events.some((e) => e.type === 'text' && e.delta === 'selesai.')).toBe(true)
+  })
+
+  it('emits web search sources', async () => {
+    const block = {
+      type: 'web_search_tool_result',
+      tool_use_id: 'ws1',
+      content: [
+        { type: 'web_search_result', title: 'Pasar Kaca 2026', url: 'https://contoh.id/a',
+          encrypted_content: '', page_age: null },
+      ],
+    } as unknown as Anthropic.ContentBlock
+
+    const client = fakeClient([msg([block, text('Menurut sumber…')], 'end_turn')])
+    const events = await collect(runAgent({ ...base, client }))
+
+    const sources = events.find((e) => e.type === 'sources')
+    expect(sources).toMatchObject({ items: [{ title: 'Pasar Kaca 2026', url: 'https://contoh.id/a' }] })
+  })
+
+  it('survives a web search error, which arrives as an object not a list', async () => {
+    const block = {
+      type: 'web_search_tool_result',
+      tool_use_id: 'ws1',
+      content: { type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' },
+    } as unknown as Anthropic.ContentBlock
+
+    const client = fakeClient([msg([block, text('Dari data internal saja:')], 'end_turn')])
+    const events = await collect(runAgent({ ...base, client }))
+
+    expect(events.some((e) => e.type === 'sources')).toBe(false)
+    expect(events.at(-1)).toEqual({ type: 'done' })
+  })
+
+  it('reports an API failure in Indonesian rather than throwing', async () => {
+    const client: AgentClient = {
+      stream() {
+        throw new Error('boom')
+      },
+    }
+    const events = await collect(runAgent({ ...base, client }))
+    expect(events.at(-1)?.type).toBe('error')
+  })
+})
