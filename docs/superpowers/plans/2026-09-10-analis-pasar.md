@@ -163,11 +163,22 @@ describe('trimHistory', () => {
 
   // The API rejects a history that opens on an assistant turn, and slicing
   // the tail can easily land on one.
+  //
+  // MAX_HISTORY + 4 is load-bearing: it makes the naive `slice(-max)` land on
+  // an EVEN index, which is an assistant turn, so the findIndex guard is
+  // genuinely exercised. At MAX_HISTORY + 5 the tail already starts on a user
+  // turn and this test passes even with the guard deleted.
   it('never starts on an assistant turn', () => {
-    const msgs = Array.from({ length: MAX_HISTORY + 5 }, (_, i) =>
+    const msgs = Array.from({ length: MAX_HISTORY + 4 }, (_, i) =>
       i % 2 === 0 ? bot(i) : user(i),
     )
-    expect(trimHistory(msgs)[0].role).toBe('user')
+    const out = trimHistory(msgs)
+
+    expect(out.length).toBeGreaterThan(0)
+    expect(out[0].role).toBe('user')
+    // Strictly shorter than the naive tail: the leading assistant turn was
+    // actually dropped, not merely absent by luck.
+    expect(out.length).toBeLessThan(Math.min(msgs.length, MAX_HISTORY))
   })
 
   it('returns empty rather than an assistant-only history', () => {
