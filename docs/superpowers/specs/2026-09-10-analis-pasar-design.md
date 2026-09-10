@@ -251,7 +251,10 @@ Request:
 }
 ```
 
-Response: `text/event-stream`.
+Response: `text/event-stream`. Each frame is a single `data:` line whose JSON
+carries the event name in a `type` field, rather than an SSE `event:` line. The
+panel POSTs, so it cannot use `EventSource` and parses the body stream by hand —
+one line per frame keeps that parser trivial.
 
 | Event | Payload | Purpose |
 |---|---|---|
