@@ -1,10 +1,17 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { SYSTEM_PROMPT, viewContext } from './prompt'
 
 describe('SYSTEM_PROMPT', () => {
   it('is a frozen constant with nothing interpolated', () => {
+    // Read the SOURCE, not the evaluated export: `${...}` is consumed at
+    // evaluation, so a prompt that DID interpolate would leave no trace in the
+    // runtime string and pass a naive check.
+    const src = readFileSync(new URL('./prompt.ts', import.meta.url), 'utf8')
+    const literal = src.match(/export const SYSTEM_PROMPT = `([\s\S]*?)`\n/)?.[1] ?? ''
+    expect(literal.length).toBeGreaterThan(0)   // the regex actually matched something
+    expect(literal).not.toMatch(/\$\{/)
     // Anything volatile in here invalidates the prompt cache on every message.
-    expect(SYSTEM_PROMPT).not.toMatch(/\$\{/)
     expect(SYSTEM_PROMPT).not.toMatch(/\d{4}-\d{2}-\d{2}T/)
   })
 
