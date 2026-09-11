@@ -23,6 +23,13 @@ the key silently never reaches the script.
 | `GOOGLE_MAPS_API_KEY` | Places + Geocoding. Without it the app serves cached data and refresh is disabled. |
 | `CRON_SECRET` | Shared secret for `POST /api/scrape`. When set, every call must send `Authorization: Bearer <value>`. |
 | `PLACES_USD_PER_1000` | Optional. Price used for the dry-run cost estimate. Defaults to 32. **Verify against current Google pricing** — this is not fetched. |
+| `AUTH_SECRET` | Signs the `/manage` session cookie. **Required in production** — the app throws on the first request without it, since without a unique value session cookies are forgeable across deployments. Optional in development, where a hardcoded fallback is used instead. |
+| `ADMIN_USER` | `/manage` login username. Defaults to `admin` when unset. |
+| `ADMIN_PASSWORD` | `/manage` login password. Defaults to `123` when unset. |
+
+`/manage` is the admin area for editing pelanggan and prospek records behind a
+login form — everything under the public map at `/` stays open with no
+credentials required.
 
 ## First run
 
