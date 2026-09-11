@@ -9,9 +9,9 @@ import { authSecret, adminUser, adminPassword, requireSession } from '@/lib/zona
 import { newAttemptState, allowAttempt } from '@/lib/zonasi/auth/throttle'
 import { clientKey } from '@/lib/zonasi/analis/guard'
 import { getDb } from '@/lib/zonasi/db/connection'
-import { putCustomerEdit, clearCustomerEdit } from '@/lib/zonasi/db/overlay'
+import { putCustomerEdit, clearCustomerEdit, putPlaceEdit, clearPlaceEdit } from '@/lib/zonasi/db/overlay'
 import {
-  createCustomer, updateManualCustomer, deleteCustomer, isManual,
+  createCustomer, updateManualCustomer, deleteCustomer, isManual, deletePlace,
 } from '@/lib/zonasi/manage/records'
 import { resolveProvince } from '@/lib/zonasi/provinces'
 import { listCustomers } from '@/lib/zonasi/db/repository'
@@ -155,4 +155,57 @@ export async function searchCustomers(q: string): Promise<{ id: number; code: st
     .filter((c) => !needle || c.name.toLowerCase().includes(needle))
     .slice(0, 20)
     .map((c) => ({ id: c.id, code: c.code, name: c.name }))
+}
+
+export async function savePlace(_prev: FormState, form: FormData): Promise<FormState> {
+  await requireSession()
+
+  const placeId = str(form, 'placeId')
+  if (!placeId) return { ok: false, error: 'placeId hilang.' }
+
+  const name = str(form, 'name')
+  if (!name) return { ok: false, error: 'Nama wajib diisi.' }
+
+  const city = str(form, 'city')
+  const province = resolveProvince(str(form, 'provinceCode') ?? city ?? '')
+  if (!province) return { ok: false, error: 'Provinsi tidak dikenali.' }
+
+  const kind = String(form.get('kind') ?? 'unknown')
+  if (kind !== 'distributor' && kind !== 'retail' && kind !== 'unknown') {
+    return { ok: false, error: 'Jenis tidak valid.' }
+  }
+
+  const lat = num(form, 'lat')
+  const lng = num(form, 'lng')
+  if (lat === null || lng === null) {
+    return { ok: false, error: 'Lokasi wajib diisi untuk prospek.' }
+  }
+  if (!inIndonesia(lat, lng)) {
+    return { ok: false, error: 'Koordinat berada di luar Indonesia.' }
+  }
+
+  putPlaceEdit(getDb(), placeId, {
+    name, address: str(form, 'address'), city,
+    provinceCode: province, kind, lat, lng,
+  })
+
+  revalidatePath('/manage/places')
+  revalidatePath('/')
+  return { ok: true, error: null }
+}
+
+export async function removePlace(form: FormData): Promise<void> {
+  await requireSession()
+  const placeId = String(form.get('placeId') ?? '')
+  if (placeId) deletePlace(getDb(), placeId)
+  revalidatePath('/manage/places')
+  revalidatePath('/')
+}
+
+export async function revertPlace(form: FormData): Promise<void> {
+  await requireSession()
+  const placeId = String(form.get('placeId') ?? '')
+  if (placeId) clearPlaceEdit(getDb(), placeId)
+  revalidatePath('/manage/places')
+  revalidatePath('/')
 }
