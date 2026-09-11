@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { DatabaseSync } from 'node:sqlite'
-import { openDb, migrate, upsertCustomers, listCustomers } from './repository'
-import { putCustomerEdit, readCustomerEdits, applyCustomerPatch } from './overlay'
+import { openDb, migrate, upsertCustomers, listCustomers, upsertPlaces, listPlaces } from './repository'
+import { putCustomerEdit, readCustomerEdits, applyCustomerPatch, putPlaceEdit, clearPlaceEdit } from './overlay'
 import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
 
 const JKT = 'dki-jakarta'
@@ -83,5 +83,47 @@ describe('listCustomers with an overlay', () => {
     expect(edits.has('C1')).toBe(true)
     expect(edits.has('C2')).toBe(false)
     expect(edits.get('C1')!.patch).toEqual({ city: 'BEKASI' })
+  })
+})
+
+function place(placeId: string, over: Record<string, unknown> = {}) {
+  return {
+    placeId, name: `TOKO ${placeId}`, nameNorm: `TOKO ${placeId}`,
+    address: 'JL SCRAPE 1', city: 'JAKARTA', provinceCode: JKT,
+    lat: -6.2, lng: 106.8, phone: null, website: null,
+    rating: 4.5, ratingCount: 10, rawTypes: ['store'], kind: 'retail' as const,
+    ...over,
+  }
+}
+
+describe('listPlaces with an overlay', () => {
+  it('returns the merged value', () => {
+    upsertPlaces(db, [place('P1')])
+    putPlaceEdit(db, 'P1', { kind: 'distributor' })
+    expect(listPlaces(db)[0].kind).toBe('distributor')
+  })
+
+  it('hides a tombstoned place', () => {
+    upsertPlaces(db, [place('P1'), place('P2')])
+    putPlaceEdit(db, 'P1', {}, { deleted: true })
+    expect(listPlaces(db).map((p) => p.placeId)).toEqual(['P2'])
+  })
+
+  it('survives a re-scrape that overwrites the base row', () => {
+    upsertPlaces(db, [place('P1')])
+    putPlaceEdit(db, 'P1', { name: 'TOKO KERAMIK BENAR' })
+    upsertPlaces(db, [place('P1', { name: 'TOKO SALAH' })])
+    const p = listPlaces(db)[0]
+    expect(p.name).toBe('TOKO KERAMIK BENAR')
+    expect(p.nameNorm).toBe('TOKO KERAMIK BENAR')
+  })
+
+  it('clears a place edit so the scraped value shows through again', () => {
+    upsertPlaces(db, [place('P1')])
+    putPlaceEdit(db, 'P1', { kind: 'distributor' })
+    expect(listPlaces(db)[0].kind).toBe('distributor')
+    // Now clear the edit
+    clearPlaceEdit(db, 'P1')
+    expect(listPlaces(db)[0].kind).toBe('retail')
   })
 })

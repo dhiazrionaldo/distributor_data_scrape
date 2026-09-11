@@ -8,7 +8,7 @@ import type {
 } from '@/lib/zonasi/types'
 import type { Located } from '@/lib/zonasi/geo/locate'
 import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
-import { readCustomerEdits, applyCustomerPatch } from './overlay'
+import { readCustomerEdits, applyCustomerPatch, readPlaceEdits, applyPlacePatch } from './overlay'
 
 export class ScrapeInProgressError extends Error {
   constructor() {
@@ -270,9 +270,8 @@ export function upsertPlaces(db: DatabaseSync, rows: PlaceInput[]): number {
   return n
 }
 
-export function listPlaces(db: DatabaseSync): PlaceRow[] {
-  const rows = db.prepare('SELECT * FROM places ORDER BY id').all() as Record<string, unknown>[]
-  return rows.map((r) => ({
+function toPlaceRow(r: Record<string, unknown>): PlaceRow {
+  return {
     id: Number(r.id),
     placeId: String(r.place_id),
     name: String(r.name),
@@ -293,7 +292,20 @@ export function listPlaces(db: DatabaseSync): PlaceRow[] {
     kabCode: (r.kab_code as string) ?? null,
     kecCode: (r.kec_code as string) ?? null,
     located: String(r.located ?? 'none') as LocatedKind,
-  }))
+  }
+}
+
+export function listPlaces(db: DatabaseSync): PlaceRow[] {
+  const edits = readPlaceEdits(db)
+  const rows = db.prepare('SELECT * FROM places ORDER BY id').all() as Record<string, unknown>[]
+  const out: PlaceRow[] = []
+  for (const r of rows) {
+    const edit = edits.get(String(r.place_id))
+    if (edit?.deleted) continue
+    const base = toPlaceRow(r)
+    out.push(edit ? applyPlacePatch(base, edit.patch) : base)
+  }
+  return out
 }
 
 export function putMatch(db: DatabaseSync, m: MatchInput): void {
