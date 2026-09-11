@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
+import Link from 'next/link'
 import { useZones, useZonasiState } from '@/lib/zonasi/client/useZones'
 import { readDrill, type Crumb } from '@/lib/zonasi/client/useDrillDown'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
@@ -41,7 +42,7 @@ function relativeTime(iso: string | null): string {
   return `${nf.format(Math.round(hours / 24))} hari lalu`
 }
 
-function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
+function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPayload; canManage: boolean }) {
   const { data, loading, error, refresh } = useZones(initialData)
   const { filters, selection, patch } = useZonasiState()
   const params = useSearchParams()
@@ -233,6 +234,14 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
           >
             Refresh
           </button>
+          {canManage && (
+            <Link
+              href="/manage/customers"
+              className="h-9 rounded-md border border-border px-3 text-sm leading-9 hover:bg-muted"
+            >
+              Kelola data
+            </Link>
+          )}
         </div>
       </header>
 
@@ -351,13 +360,15 @@ function ZonasiScreenInner({ initialData }: { initialData: ZonesPayload }) {
   )
 }
 
-export function ZonasiScreen({ initialData }: { initialData: ZonesPayload }) {
+export function ZonasiScreen({
+  initialData, canManage,
+}: { initialData: ZonesPayload; canManage: boolean }) {
   // useSearchParams requires a Suspense boundary.
   return (
     <Suspense
       fallback={<div className="p-8 text-sm text-muted-foreground">memuat…</div>}
     >
-      <ZonasiScreenInner initialData={initialData} />
+      <ZonasiScreenInner initialData={initialData} canManage={canManage} />
     </Suspense>
   )
 }

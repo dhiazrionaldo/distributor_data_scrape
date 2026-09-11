@@ -14,7 +14,7 @@ import {
   createCustomer, updateManualCustomer, deleteCustomer, isManual, deletePlace,
 } from '@/lib/zonasi/manage/records'
 import { resolveProvince } from '@/lib/zonasi/provinces'
-import { listCustomers } from '@/lib/zonasi/db/repository'
+import { listCustomers, putMatch } from '@/lib/zonasi/db/repository'
 import type { LoginState, FormState } from './types'
 
 export type { LoginState, FormState }
@@ -206,6 +206,34 @@ export async function revertPlace(form: FormData): Promise<void> {
   await requireSession()
   const placeId = String(form.get('placeId') ?? '')
   if (placeId) clearPlaceEdit(getDb(), placeId)
+  revalidatePath('/manage/places')
+  revalidatePath('/')
+}
+
+/**
+ * Tagging reuses the existing `matches` table rather than inventing a new
+ * one: a human decision here is exactly what `status: 'confirmed' |
+ * 'rejected'` already means, and `runScrape.ts` already refuses to revisit a
+ * human decision.
+ */
+export async function setTag(form: FormData): Promise<void> {
+  await requireSession()
+  const placeId = String(form.get('placeId') ?? '')
+  const tag = String(form.get('tag') ?? '')
+  if (!placeId) return
+
+  const db = getDb()
+  if (tag === 'pelanggan') {
+    const customerId = Number(form.get('customerId'))
+    if (!Number.isFinite(customerId)) return
+    // score 1: a human said so, which outranks any similarity number.
+    putMatch(db, { placeId, customerId, score: 1, status: 'confirmed' })
+  } else if (tag === 'prospek') {
+    putMatch(db, { placeId, customerId: null, score: 1, status: 'rejected' })
+  } else {
+    db.prepare('DELETE FROM matches WHERE place_id = ?').run(placeId)
+  }
+
   revalidatePath('/manage/places')
   revalidatePath('/')
 }

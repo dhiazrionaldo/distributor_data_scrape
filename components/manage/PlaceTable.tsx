@@ -13,6 +13,8 @@ import {
 } from '@/components/ui/select'
 import { removePlace, revertPlace } from '@/app/manage/actions'
 import { PlaceDialog, type PlaceFormValues } from './PlaceDialog'
+import { TagControl } from './TagControl'
+import { tagOf } from '@/lib/zonasi/manage/tagging'
 import type { PlaceKind, MatchStatus } from '@/lib/zonasi/types'
 
 const ALL_PROVINCES = '__all__'
@@ -30,13 +32,6 @@ const KIND_FILTER_OPTIONS: { value: PlaceKind; label: string }[] = [
   { value: 'unknown', label: 'Tidak diketahui' },
 ]
 
-const TAG_LABEL: Record<MatchStatus, string> = {
-  auto: 'Otomatis',
-  confirmed: 'Dikonfirmasi',
-  rejected: 'Ditolak',
-  review: 'Perlu ditinjau',
-}
-
 export interface PlaceTableRow {
   placeId: string
   name: string
@@ -49,8 +44,26 @@ export interface PlaceTableRow {
   lat: number
   lng: number
   edited: boolean
-  // Read-only for now; Task 9 turns this into an interactive TagControl.
   tag: { status: MatchStatus; customerId: number | null } | null
+}
+
+/**
+ * The page only hands over {status, customerId} rather than a full MatchRow
+ * (it has no use for score or decidedAt), so rebuild just enough of one for
+ * tagOf — which only ever reads .status — to answer correctly.
+ */
+function tagForRow(row: PlaceTableRow) {
+  return tagOf(
+    row.tag
+      ? {
+          placeId: row.placeId,
+          customerId: row.tag.customerId,
+          score: 0,
+          status: row.tag.status,
+          decidedAt: null,
+        }
+      : undefined,
+  )
 }
 
 export function PlaceTable({
@@ -204,9 +217,7 @@ export function PlaceTable({
                     : `${row.rating.toFixed(1)} (${row.ratingCount ?? 0})`}
                 </TableCell>
                 <TableCell>
-                  {row.tag
-                    ? <Badge variant="secondary">{TAG_LABEL[row.tag.status]}</Badge>
-                    : <span className="text-muted-foreground">–</span>}
+                  <TagControl placeId={row.placeId} tag={tagForRow(row)} />
                 </TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-1">
