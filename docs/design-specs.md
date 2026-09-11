@@ -165,10 +165,10 @@ Width 340px, `border-l border-border`, `bg-card`, 20px padding.
 
 Order: name → status pill → address → city/province → phone → rating → source
 type → actions. Missing fields are omitted entirely, never rendered as "—":
-the Excel has 316 null phone numbers, and a column of dashes reads as broken.
+the Excel has 51 customers with no phone, and a column of dashes reads as broken.
 
-Inferred `kind` is labelled `Perkiraan: prosesor` with a help affordance, never
-stated flat.
+Inferred `kind` is labelled `Perkiraan: toko` or `Perkiraan: distributor` with a
+help affordance, never stated flat.
 
 Approximate geocodes show `Lokasi perkiraan (pusat kota)` in `--color-warning`
 beneath the address, so a pin is never trusted more than it deserves.

@@ -305,7 +305,7 @@ export function ZonaMap({
         aria-busy={loading || undefined}
         aria-label={
           drill.trail.length === 0
-            ? 'Peta zona distributor dan prosesor kaca Indonesia'
+            ? 'Peta zona distributor dan toko keramik Indonesia'
             : `Peta wilayah ${crumbName(drill.trail[drill.trail.length - 1])}`
         }
         style={{

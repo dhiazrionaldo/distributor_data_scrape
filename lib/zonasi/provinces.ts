@@ -68,6 +68,11 @@ alias('NAD', 'Aceh')
 alias('Nanggroe Aceh Darussalam', 'Aceh')
 alias('NTB', 'Nusa Tenggara Barat')
 alias('NTT', 'Nusa Tenggara Timur')
+// Pre-2002 name, still used by the ERP region list. It covered everything that
+// is now six provinces, so this maps to the induk and is a guess for any row
+// outside it — the MKR file's four Irian Jaya rows are all Jayapura, which is
+// Papua. Geometry overrides this at relocate time once a row is geocoded.
+alias('Irian Jaya', 'Papua')
 
 /** Longest canonical names first, so "Sumatera Utara" wins over "Utara". */
 const SUFFIX_KEYS = [...BY_NAME.keys()].sort((a, b) => b.length - a.length)

@@ -14,7 +14,7 @@ import { readCustomers } from '@/lib/zonasi/ingest/customers'
 import { geocodeCustomers, GeocodeConfigError } from '@/lib/zonasi/ingest/geocode'
 import { relocateAll } from '@/lib/zonasi/geo/relocate'
 
-const XLSX = path.resolve(process.cwd(), 'lib/data_ref/Data Customer Lokal MGF.xlsx')
+const XLSX = path.resolve(process.cwd(), 'lib/data_ref/Data Customer Lokal MKR.xlsx')
 
 const nf = new Intl.NumberFormat('id-ID')
 

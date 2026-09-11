@@ -13,19 +13,19 @@ const JATIM = 'jawa-timur'
 
 describe('tokenSetScore', () => {
   it('scores identical strings 1', () => {
-    expect(tokenSetScore('KACA INDAH', 'KACA INDAH')).toBe(1)
+    expect(tokenSetScore('KERAMIK INDAH', 'KERAMIK INDAH')).toBe(1)
   })
 
   it('ignores token order', () => {
-    expect(tokenSetScore('KACA INDAH', 'INDAH KACA')).toBe(1)
+    expect(tokenSetScore('KERAMIK INDAH', 'INDAH KERAMIK')).toBe(1)
   })
 
   it('scores disjoint strings 0', () => {
-    expect(tokenSetScore('KACA INDAH', 'BAJA RINGAN')).toBe(0)
+    expect(tokenSetScore('KERAMIK INDAH', 'BAJA RINGAN')).toBe(0)
   })
 
   it('scores partial overlap between 0 and 1', () => {
-    const s = tokenSetScore('KACA INDAH JAYA', 'KACA INDAH')
+    const s = tokenSetScore('KERAMIK INDAH JAYA', 'KERAMIK INDAH')
     expect(s).toBeGreaterThan(0)
     expect(s).toBeLessThan(1)
   })
@@ -36,18 +36,18 @@ describe('tokenSetScore', () => {
 
   it('handles empty input without dividing by zero', () => {
     expect(tokenSetScore('', '')).toBe(0)
-    expect(tokenSetScore('KACA', '')).toBe(0)
+    expect(tokenSetScore('KERAMIK', '')).toBe(0)
   })
 })
 
 describe('findMatch', () => {
-  const jakarta = { id: 1, nameNorm: n('PT ALAMKACA PRABAWA INDONESIA'), provinceCode: JKT }
-  const bandung = { id: 2, nameNorm: n('CV KACA MAKMUR'), provinceCode: JABAR }
-  const surabaya = { id: 3, nameNorm: n('CV KACA MAKMUR'), provinceCode: JATIM }
+  const jakarta = { id: 1, nameNorm: n('PT CATURKARDA DEPO BANGUNAN'), provinceCode: JKT }
+  const bandung = { id: 2, nameNorm: n('CV KERAMIK MAKMUR'), provinceCode: JABAR }
+  const surabaya = { id: 3, nameNorm: n('CV KERAMIK MAKMUR'), provinceCode: JATIM }
 
   it('auto-matches the real-world legal-form variation', () => {
     const r = findMatch(
-      { nameNorm: n('Alamkaca Prabawa Indonesia, PT'), provinceCode: JKT },
+      { nameNorm: n('Caturkarda Depo Bangunan, PT'), provinceCode: JKT },
       [jakarta, bandung],
     )
     expect(r).not.toBeNull()
@@ -57,9 +57,9 @@ describe('findMatch', () => {
   })
 
   it('refuses to link across provinces even on an identical name', () => {
-    // The single most important negative case: two unrelated CV KACA MAKMUR.
+    // The single most important negative case: two unrelated CV KERAMIK MAKMUR.
     const r = findMatch(
-      { nameNorm: n('CV KACA MAKMUR'), provinceCode: JATIM },
+      { nameNorm: n('CV KERAMIK MAKMUR'), provinceCode: JATIM },
       [bandung],
     )
     expect(r).toBeNull()
@@ -67,7 +67,7 @@ describe('findMatch', () => {
 
   it('picks the same-province candidate when names tie', () => {
     const r = findMatch(
-      { nameNorm: n('CV KACA MAKMUR'), provinceCode: JATIM },
+      { nameNorm: n('CV KERAMIK MAKMUR'), provinceCode: JATIM },
       [bandung, surabaya],
     )
     expect(r!.customerId).toBe(3)
@@ -75,7 +75,7 @@ describe('findMatch', () => {
 
   it('sends a middling score to review rather than auto', () => {
     const r = findMatch(
-      { nameNorm: n('ALAMKACA PRABAWA'), provinceCode: JKT },
+      { nameNorm: n('CATURKARDA DEPO'), provinceCode: JKT },
       [jakarta],
     )
     expect(r).not.toBeNull()
@@ -97,9 +97,9 @@ describe('findMatch', () => {
   })
 
   it('returns the best of several same-province candidates', () => {
-    const near = { id: 4, nameNorm: n('ALAMKACA PRABAWA INDO'), provinceCode: JKT }
+    const near = { id: 4, nameNorm: n('CATURKARDA DEPO INDO'), provinceCode: JKT }
     const r = findMatch(
-      { nameNorm: n('PT ALAMKACA PRABAWA INDONESIA'), provinceCode: JKT },
+      { nameNorm: n('PT CATURKARDA DEPO BANGUNAN'), provinceCode: JKT },
       [near, jakarta],
     )
     expect(r!.customerId).toBe(1)
@@ -112,7 +112,10 @@ describe('findMatch', () => {
 
 describe('same-site proximity', () => {
   const JKT = 'dki-jakarta'
-  // The real pair the audit found: 0.17 on names, identical coordinates.
+  // Glass names on purpose, and they stay. This is the measured pair the audit
+  // actually found — 0.17 on names, identical coordinates — and it is why
+  // SAME_SITE_METRES exists at all. Restaging it with invented ceramics names
+  // would keep the assertions and throw away the evidence.
   const mgf = {
     id: 1, nameNorm: 'MULIAGLASS DIVISI SAFETY GLASS', provinceCode: JKT,
     lat: -6.30586, lng: 107.1373,

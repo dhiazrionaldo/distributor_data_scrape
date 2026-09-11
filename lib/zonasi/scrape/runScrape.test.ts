@@ -67,7 +67,7 @@ describe('dry run', () => {
 
 describe('real run', () => {
   it('writes places and records the run', async () => {
-    stubPlaces(['Toko Kaca Sejahtera'])
+    stubPlaces(['Toko Keramik Sejahtera'])
     const r = await runScrape(db, {
       dryRun: false, provinceCodes: [JKT], pagesPerQuery: 1, apiKey: 'k',
     })
@@ -78,12 +78,12 @@ describe('real run', () => {
 
   it('matches a scraped place to an existing customer', async () => {
     upsertCustomers(db, [{
-      code: 'C1', title: 'PT', name: 'ALAMKACA PRABAWA INDONESIA',
-      nameNorm: normalizeCompanyName('PT ALAMKACA PRABAWA INDONESIA'),
+      code: 'C1', title: 'PT', name: 'CATURKARDA DEPO BANGUNAN',
+      nameNorm: normalizeCompanyName('PT CATURKARDA DEPO BANGUNAN'),
       addr1: null, addr2: null, addr3: null,
       city: 'JAKARTA', provinceCode: JKT, postal: null, phone: null,
     }])
-    stubPlaces(['PT Alamkaca Prabawa Indonesia'])
+    stubPlaces(['PT Caturkarda Depo Bangunan'])
 
     const r = await runScrape(db, {
       dryRun: false, provinceCodes: [JKT], pagesPerQuery: 1, apiKey: 'k',
@@ -93,7 +93,7 @@ describe('real run', () => {
   })
 
   it('stops at maxRequests and reports partial', async () => {
-    stubPlaces(['Kaca A'])
+    stubPlaces(['Keramik A'])
     const r = await runScrape(db, {
       dryRun: false, provinceCodes: [JKT, JABAR], pagesPerQuery: 1,
       maxRequests: 2, apiKey: 'k',
@@ -104,11 +104,11 @@ describe('real run', () => {
 
   it('does not overwrite a decided match', async () => {
     upsertCustomers(db, [{
-      code: 'C1', title: null, name: 'KACA JAYA', nameNorm: 'KACA JAYA',
+      code: 'C1', title: null, name: 'KERAMIK JAYA', nameNorm: 'KERAMIK JAYA',
       addr1: null, addr2: null, addr3: null,
       city: 'JAKARTA', provinceCode: JKT, postal: null, phone: null,
     }])
-    stubPlaces(['Kaca Jaya'])
+    stubPlaces(['Keramik Jaya'])
     await runScrape(db, {
       dryRun: false, provinceCodes: [JKT], pagesPerQuery: 1, apiKey: 'k',
     })
@@ -139,7 +139,7 @@ describe('real run', () => {
       retryDelayMs: 0,
     })
     // A crashed run must not wedge the system into permanent 409s.
-    stubPlaces(['Kaca B'])
+    stubPlaces(['Keramik B'])
     const second = await runScrape(db, {
       dryRun: false, provinceCodes: [JKT], pagesPerQuery: 1, apiKey: 'k',
     })

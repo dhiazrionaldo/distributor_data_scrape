@@ -10,7 +10,7 @@ export function makeMarker(patch: Partial<Marker> = {}): Marker {
   return {
     id: 'place:x',
     kind: 'prospect',
-    name: 'PT Contoh Kaca',
+    name: 'PT Contoh Keramik',
     lat: -6.2,
     lng: 106.8,
     provinceCode: 'dki-jakarta',

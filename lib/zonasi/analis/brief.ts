@@ -37,10 +37,10 @@ export function buildBrief(payload: ZonesPayload): string {
   )
 
   return [
-    '# Ringkasan Data Nasional (Peta Zonasi MGF)',
+    '# Ringkasan Data Nasional (Peta Zonasi MKR)',
     '',
     `Terakhir dipindai: ${scraped ?? 'belum pernah dipindai'}`,
-    `Total: ${customers} pelanggan MGF, ${prospects} prospek.`,
+    `Total: ${customers} pelanggan MKR, ${prospects} prospek.`,
     `Provinsi belum digarap (ada prospek, nol pelanggan): ${whitespace.length}`,
     `Antrian review pencocokan: ${payload.reviewCount}`,
     '',

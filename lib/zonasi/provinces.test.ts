@@ -1,13 +1,19 @@
 import { describe, it, expect } from 'vitest'
 import { allProvinces, resolveProvince, provinceName } from './provinces'
 
-// Every distinct `Region Name` in Data Customer Lokal MGF.xlsx (20 values).
+// Every distinct `Region Name` in Data Customer Lokal MKR.xlsx (34 values),
+// ordered by how many rows carry each. Three are not province names as the
+// GeoJSON spells them and resolve only through the alias table or the suffix
+// scan: 'Irian Jaya' (pre-2002), 'DI Aceh (NAD)', 'Bangka Belitung'.
 const REGION_NAMES = [
-  'DKI Jakarta', 'Jawa Barat', 'Jawa Timur', 'Jawa Tengah', 'Banten',
-  'Sumatera Utara', 'Sulawesi Selatan', 'Riau', 'Sulawesi Tengah', 'Bali',
-  'Sumatera Barat', 'Lampung', 'Sumatera Selatan', 'Kalimantan Barat',
-  'Kalimantan Timur', 'Sulawesi Utara', 'Kalimantan Selatan', 'Jambi',
-  'Sulawesi Tenggara', 'Bangka Belitung',
+  'DKI Jakarta', 'Jawa Timur', 'Jawa Barat', 'Jawa Tengah', 'Banten',
+  'Sumatera Selatan', 'Sumatera Utara', 'Kalimantan Barat', 'Riau', 'Jambi',
+  'Sulawesi Selatan', 'Bali', 'Nusa Tenggara Barat', 'Lampung',
+  'Sulawesi Utara', 'Kepulauan Riau', 'DI Yogyakarta', 'Sumatera Barat',
+  'Bengkulu', 'Sulawesi Tengah', 'Kalimantan Selatan', 'Kalimantan Timur',
+  'Sulawesi Tenggara', 'Kalimantan Tengah', 'Irian Jaya', 'Bangka Belitung',
+  'Gorontalo', 'Maluku', 'Kalimantan Utara', 'DI Aceh (NAD)',
+  'Nusa Tenggara Timur', 'Papua', 'Papua Barat', 'Sulawesi Barat',
 ]
 
 describe('allProvinces', () => {
@@ -45,6 +51,16 @@ describe('resolveProvince', () => {
     const code = resolveProvince(raw)
     expect(code, `unresolved: ${raw}`).not.toBeNull()
     expect(provinceName(code!)).not.toBeNull()
+  })
+
+  it('resolves the pre-2002 Irian Jaya to Papua', () => {
+    // The MKR file still uses the old umbrella name for its Jayapura rows,
+    // alongside modern 'Papua' and 'Papua Barat' on other rows.
+    expect(provinceName(resolveProvince('Irian Jaya')!)).toBe('Papua')
+  })
+
+  it('resolves DI Aceh (NAD) through the suffix scan', () => {
+    expect(provinceName(resolveProvince('DI Aceh (NAD)')!)).toBe('Aceh')
   })
 
   it('resolves the Bangka Belitung alias to Kepulauan Bangka Belitung', () => {

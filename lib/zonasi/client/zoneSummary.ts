@@ -21,7 +21,7 @@ export interface ZoneRow {
   kind: 'island' | 'area'
   prospects: number
   customers: number
-  /** Prospects but no customers: proven demand, no MGF presence. */
+  /** Prospects but no customers: proven demand, no MKR presence. */
   whitespace: boolean
   /** prospects / max prospects across the rows; 0 when every row is 0. */
   share: number

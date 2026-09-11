@@ -1,6 +1,6 @@
 # Peta Zonasi — Brand Guidelines
 
-Internal sales-intelligence mapping for **Mulia Glass Float (MGF)**.
+Internal sales-intelligence mapping for **Mulia Keramik (MKR)**.
 
 ## Quick Reference
 
@@ -19,10 +19,10 @@ Internal sales-intelligence mapping for **Mulia Glass Float (MGF)**.
 **Theme name: Zona Emerald.**
 
 Peta Zonasi is not a marketing surface. It is a decision instrument used by
-sales people to answer one question: *where have we not sold glass yet?* The
+sales people to answer one question: *where have we not sold tile yet?* The
 visual language is therefore built on a single governing rule.
 
-> **Emerald means MGF presence. Nothing else is ever emerald.**
+> **Emerald means MKR presence. Nothing else is ever emerald.**
 
 Every design decision follows from that rule. The map's ground is neutral gray
 so that the brand green carries information rather than decoration. When a
@@ -211,10 +211,10 @@ Indonesian: "2 jam lalu".
 
 ## Messaging
 
-**One-liner:** Peta sebaran distributor dan prosesor kaca di Indonesia, dengan
-pelanggan MGF yang sudah terpetakan.
+**One-liner:** Peta sebaran distributor dan toko keramik lantai di Indonesia,
+dengan pelanggan MKR yang sudah terpetakan.
 
-**What it is for:** finding the glass businesses MGF has not sold to yet, and
+**What it is for:** finding the ceramics businesses MKR has not sold to yet, and
 seeing which zones are already covered.
 
 **What it is not:** a CRM, a reporting tool, or a source of truth for customer

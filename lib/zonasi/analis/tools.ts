@@ -76,12 +76,14 @@ export const TOOL_DEFS: Anthropic.Tool[] = [
         kind: {
           type: 'string',
           enum: ['customer', 'prospect', 'all'],
-          description: 'Existing MGF customers, prospects, or both. Defaults to all.',
+          description: 'Existing MKR customers, prospects, or both. Defaults to all.',
         },
         placeKind: {
           type: 'string',
-          enum: ['distributor', 'processor'],
-          description: 'Optional business-type filter.',
+          enum: ['distributor', 'retail'],
+          description:
+            'Optional channel filter. distributor = wholesaler carrying regional '+
+            'stock; retail = toko bangunan or toko keramik selling by the box.',
         },
         limit: { type: 'number', description: 'Default 25, maximum 100.' },
       },
@@ -249,7 +251,7 @@ function listCompanies(input: Record<string, unknown>, ctx: ToolContext): ToolOu
   if (!area) return notFound(code)
 
   const kind = input.kind === 'customer' || input.kind === 'prospect' ? input.kind : 'all'
-  const placeKind = input.placeKind === 'distributor' || input.placeKind === 'processor'
+  const placeKind = input.placeKind === 'distributor' || input.placeKind === 'retail'
     ? input.placeKind
     : null
   const limit = clamp(input.limit, DEFAULT_COMPANY_LIMIT, MAX_COMPANY_LIMIT)
@@ -319,10 +321,10 @@ function dataOverview(_input: Record<string, unknown>, ctx: ToolContext): ToolOu
   const { markers, lastRun, reviewCount, unplacedCustomers } = ctx.payload
   const located = markers.filter((m) => m.located !== 'none')
 
-  const byPlaceKind = { distributor: 0, processor: 0, unknown: 0 }
+  const byPlaceKind = { distributor: 0, retail: 0, unknown: 0 }
   for (const m of located) {
     if (m.placeKind === 'distributor') byPlaceKind.distributor++
-    else if (m.placeKind === 'processor') byPlaceKind.processor++
+    else if (m.placeKind === 'retail') byPlaceKind.retail++
     else if (m.placeKind === 'unknown') byPlaceKind.unknown++
   }
 

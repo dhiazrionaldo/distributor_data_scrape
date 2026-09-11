@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { detailPaneState } from './detailPane'
 import type { Marker, AreaSummary } from '../query/summarize'
 
-const marker = { id: 'm1', name: 'Kaca Jaya' } as Marker
+const marker = { id: 'm1', name: 'Keramik Jaya' } as Marker
 const area = { code: '32', name: 'Jawa Barat' } as AreaSummary
 
 const state = (over: Partial<Parameters<typeof detailPaneState>[0]> = {}) =>

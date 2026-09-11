@@ -1,17 +1,17 @@
 # Peta Zonasi
 
-Peta sebaran distributor dan prosesor kaca di Indonesia, dengan pelanggan Mulia
-Glass Float (MGF) yang sudah terpetakan.
+Peta sebaran distributor dan toko keramik lantai di Indonesia, dengan pelanggan
+Mulia Keramik (MKR) yang sudah terpetakan.
 
-One interactive screen that plots every glass distributor and processor we can
-find nationwide, visually separating existing MGF customers from prospects — so
-you can see which zones are already covered and where the whitespace is.
+One interactive screen that plots every floor-ceramics distributor and tile shop
+we can find nationwide, visually separating existing MKR customers from prospects
+— so you can see which zones are already covered and where the whitespace is.
 
 ## Quick start
 
 ```bash
 npm install
-npm run seed     # ingest 121 pelanggan from the xlsx; no API calls, no cost
+npm run seed     # ingest 454 pelanggan from the xlsx; no API calls, no cost
 npm run dev
 ```
 
@@ -28,11 +28,13 @@ Excel ──▶ ingest ──┐
 Places API ─▶ scrape ─▶ normalize ─▶ match ──┘
 ```
 
-- **Ingest** reads `lib/data_ref/Data Customer Lokal MGF.xlsx` (588 rows → 121
-  unique customers across 20 provinces).
+- **Ingest** reads `lib/data_ref/Data Customer Lokal MKR.xlsx` (455 rows → 454
+  unique customers across 33 provinces).
 - **Scrape** sweeps 38 provinces × 6 Indonesian search terms against the Google
   Places API, with a dry-run default, a hard request cap, and incremental
-  refresh.
+  refresh. The terms cover the trade both wholesale and retail — *distributor
+  keramik*, *toko keramik*, *keramik lantai*, *granit lantai* — and deliberately
+  omit *pabrik keramik*: a tile factory is a competitor, not a buyer.
 - **Match** links scraped companies to customers by name similarity, gated on
   province, with a human review queue for borderline scores. Review decisions
   survive re-scrapes.
@@ -40,6 +42,9 @@ Places API ─▶ scrape ─▶ normalize ─▶ match ──┘
   point-in-polygon at seed and scrape time. Geometry decides, not the search
   query — a Bekasi business found by a "DKI Jakarta" search belongs to Jawa
   Barat.
+- **Channel** splits places into *distributor* (wholesale, regional stock) and
+  *retail* (toko bangunan or toko keramik selling by the box). Tile has no
+  equivalent of glass processing, so that split replaces it.
 - **The screen** offers a *Zona* SVG choropleth and a *Peta* Leaflet street map
   that share filters and selection.
 
@@ -65,7 +70,7 @@ Areas shade by **unserved prospects**, not customer count.
 
 This is deliberate and it inverts the obvious choice. The map exists to answer
 *which area should we approach next*; a customer-count choropleth makes the
-territories MGF has already saturated the most visually prominent, which is
+territories MKR has already saturated the most visually prominent, which is
 exactly backwards for prospecting.
 
 Bins are fixed per level, because a province with 200 prospects and a kecamatan

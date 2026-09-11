@@ -6,10 +6,18 @@ const JKT = 'dki-jakarta'
 const JABAR = 'jawa-barat'
 
 describe('SEARCH_TERMS', () => {
-  it('covers both distributor and processor language', () => {
-    expect(SEARCH_TERMS).toContain('distributor kaca')
-    expect(SEARCH_TERMS).toContain('kaca tempered')
+  it('covers both wholesale and shopfront language', () => {
+    expect(SEARCH_TERMS).toContain('distributor keramik')
+    expect(SEARCH_TERMS).toContain('toko keramik')
     expect(SEARCH_TERMS.length).toBeGreaterThanOrEqual(5)
+  })
+
+  it('does not spend requests hunting tile factories', () => {
+    // A tile plant is a competitor, not a buyer. exclude.ts drops it anyway,
+    // so querying for it would buy pages of results we throw away.
+    for (const term of SEARCH_TERMS) {
+      expect(term).not.toMatch(/pabrik|factory/i)
+    }
   })
 })
 
@@ -53,21 +61,33 @@ describe('estimateCost', () => {
 })
 
 describe('inferKind', () => {
-  it('reads processor from manufacturing keywords', () => {
-    expect(inferKind('PT KACA TEMPERED NUSANTARA', 'kaca tempered', [])).toBe('processor')
-    expect(inferKind('PABRIK KACA JAYA', 'pabrik kaca', [])).toBe('processor')
+  it('reads distributor from wholesale keywords', () => {
+    expect(inferKind('PT DISTRIBUTOR KERAMIK NUSANTARA', 'distributor keramik', [])).toBe('distributor')
+    expect(inferKind('GROSIR GRANIT SEJAHTERA', 'supplier keramik', [])).toBe('distributor')
   })
 
-  it('reads distributor from trade keywords', () => {
-    expect(inferKind('TOKO KACA SEJAHTERA', 'distributor kaca', [])).toBe('distributor')
+  it('reads retail from shopfront keywords', () => {
+    expect(inferKind('TOKO KERAMIK SEJAHTERA', 'toko keramik', [])).toBe('retail')
+    expect(inferKind('DEPO BANGUNAN MAKMUR', 'toko bangunan keramik', [])).toBe('retail')
   })
 
   it('falls back to unknown', () => {
-    expect(inferKind('SEJAHTERA ABADI', 'kaca patri', [])).toBe('unknown')
+    expect(inferKind('SEJAHTERA ABADI', 'keramik lantai', [])).toBe('unknown')
   })
 
   it('lets the name outweigh the search term', () => {
-    // Found by a distributor query, but plainly a factory.
-    expect(inferKind('PABRIK KACA UTAMA', 'distributor kaca', [])).toBe('processor')
+    // Found by a shopfront query, but plainly a wholesaler.
+    expect(inferKind('DISTRIBUTOR KERAMIK UTAMA', 'toko keramik', [])).toBe('distributor')
+  })
+
+  it('prefers the wholesale reading when a name carries both', () => {
+    // A distributor with a shopfront is still a distributor to a salesperson.
+    expect(inferKind('DISTRIBUTOR KERAMIK TOKO JAYA', 'toko keramik', [])).toBe('distributor')
+  })
+
+  it('does not treat the industry word itself as a hint', () => {
+    // 'KERAMIK' sits on both sides of the channel and must decide nothing.
+    expect(inferKind('KERAMIK MAKMUR', 'keramik lantai', [])).toBe('unknown')
+    expect(inferKind('PT GRANIT INDAH', 'granit lantai', [])).toBe('unknown')
   })
 })

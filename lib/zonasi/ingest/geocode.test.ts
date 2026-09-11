@@ -8,8 +8,8 @@ import { openDb, migrate, upsertCustomers } from '@/lib/zonasi/db/repository'
 import type { RawCustomer } from './customers'
 
 const base: RawCustomer = {
-  code: '1100242', title: 'PT', name: 'ALAMKACA PRABAWA INDONESIA',
-  nameNorm: 'ALAMKACA PRABAWA INDONESIA',
+  code: '1100008', title: 'PT', name: 'CATURADITYA SENTOSA',
+  nameNorm: 'CATURADITYA SENTOSA',
   addr1: 'KAWASAN INDUSTRI NAMBO JAYA RT001 RW005',
   addr2: 'NAMBO JAYA KARAWACI', addr3: null,
   city: 'TANGERANG', provinceCode: 'banten', postal: '15112', phone: null,

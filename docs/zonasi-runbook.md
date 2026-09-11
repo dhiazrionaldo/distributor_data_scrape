@@ -1,6 +1,6 @@
 # Peta Zonasi — Runbook
 
-Operating guide for the glass distributor and processor map.
+Operating guide for the floor-ceramics distributor and tile-shop map.
 
 ## Requirements
 
@@ -217,7 +217,7 @@ hollow ring. It is opt-in for that reason — never a silent fallback.
 
 ## Known limitations
 
-- **`kind` is a heuristic.** Distributor versus processor is inferred from the
+- **`kind` is a heuristic.** Distributor versus retail is inferred from the
   search term and name keywords. The UI labels it `Perkiraan:` and shows the raw
   Google categories so you can judge. Do not treat it as fact.
 - **Geocoding is imprecise for vague addresses.** A customer that could not be

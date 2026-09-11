@@ -8,12 +8,12 @@ const ctx = {
   payload: makePayload({
     markers: [
       makeMarker({
-        id: 'p:1', name: 'PT Kaca Bekasi', provinceCode: 'jawa-barat',
-        kabCode: '32.16', kind: 'prospect', placeKind: 'processor',
+        id: 'p:1', name: 'Toko Keramik Bekasi', provinceCode: 'jawa-barat',
+        kabCode: '32.16', kind: 'prospect', placeKind: 'retail',
         ratingCount: 40,
       }),
       makeMarker({
-        id: 'p:2', name: 'CV Sinar Kaca', provinceCode: 'jawa-barat',
+        id: 'p:2', name: 'CV Sinar Keramik', provinceCode: 'jawa-barat',
         kabCode: '32.16', kind: 'prospect', placeKind: 'distributor',
         ratingCount: 90,
       }),
@@ -90,7 +90,7 @@ describe('list_companies', () => {
   it('returns companies in the area, prospects first then by rating count', () => {
     const out = parse('list_companies', { areaCode: '32.16' })
     expect(out.companies.map((c: { name: string }) => c.name)).toEqual([
-      'CV Sinar Kaca', 'PT Kaca Bekasi', 'PT Pelanggan Lama',
+      'CV Sinar Keramik', 'Toko Keramik Bekasi', 'PT Pelanggan Lama',
     ])
   })
 
@@ -106,9 +106,9 @@ describe('list_companies', () => {
   })
 
   it('filters by placeKind', () => {
-    const out = parse('list_companies', { areaCode: '32.16', placeKind: 'processor' })
+    const out = parse('list_companies', { areaCode: '32.16', placeKind: 'retail' })
     expect(out.companies).toHaveLength(1)
-    expect(out.companies[0].name).toBe('PT Kaca Bekasi')
+    expect(out.companies[0].name).toBe('Toko Keramik Bekasi')
   })
 
   it('caps the limit at 100', () => {
@@ -129,9 +129,9 @@ describe('list_companies', () => {
 
 describe('search_companies', () => {
   it('matches on name, case-insensitively, across every area', () => {
-    const out = parse('search_companies', { query: 'kaca' })
+    const out = parse('search_companies', { query: 'keramik' })
     expect(out.companies.map((c: { name: string }) => c.name).sort()).toEqual([
-      'CV Sinar Kaca', 'PT Kaca Bekasi',
+      'CV Sinar Keramik', 'Toko Keramik Bekasi',
     ])
   })
 
@@ -179,7 +179,7 @@ describe('data_overview', () => {
   it('summarises the dataset and its freshness', () => {
     const out = parse('data_overview', {})
     expect(out).toMatchObject({ customers: 1, prospects: 3, lastScrapedAt: null })
-    expect(out.byPlaceKind).toMatchObject({ processor: 1, distributor: 2 })
+    expect(out.byPlaceKind).toMatchObject({ retail: 1, distributor: 2 })
   })
 })
 
@@ -195,7 +195,7 @@ describe('runTool', () => {
     const inputs: Record<string, unknown> = {
       list_areas: { level: 'province' },
       list_companies: { areaCode: '32.16' },
-      search_companies: { query: 'kaca' },
+      search_companies: { query: 'keramik' },
       get_area: { code: '32.16' },
       data_overview: {},
     }

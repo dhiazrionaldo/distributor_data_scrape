@@ -44,7 +44,7 @@ describe('readDrill', () => {
   })
 
   it('leaves other query parameters alone', () => {
-    const d = readDrill(sp('level=kabupaten&area=jawa-barat&q=kaca&cust=0'))
+    const d = readDrill(sp('level=kabupaten&area=jawa-barat&q=keramik&cust=0'))
     expect(d.areaCode).toBe('jawa-barat')
   })
 })

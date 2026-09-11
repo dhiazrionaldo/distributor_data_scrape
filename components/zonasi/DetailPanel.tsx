@@ -81,7 +81,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
           color,
         }}
       >
-        {isCustomer ? 'Pelanggan MGF' : 'Prospek'}
+        {isCustomer ? 'Pelanggan MKR' : 'Prospek'}
       </span>
 
       {marker.needsReview && (
@@ -119,7 +119,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
         label="Jenis"
         value={
           marker.placeKind && marker.placeKind !== 'unknown'
-            ? `Perkiraan: ${marker.placeKind === 'processor' ? 'prosesor' : 'distributor'}`
+            ? `Perkiraan: ${marker.placeKind === 'retail' ? 'toko' : 'distributor'}`
             : null
         }
       />
@@ -175,7 +175,7 @@ function AreaDetail({
             color: 'var(--color-marker-prospect)',
           }}
         >
-          {nf.format(area.prospects)} usaha kaca, belum ada Customer MGF.
+          {nf.format(area.prospects)} usaha keramik, belum ada Customer MKR.
         </p>
       )}
 

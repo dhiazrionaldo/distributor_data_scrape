@@ -1,7 +1,12 @@
 import type { MatchStatus } from '@/lib/zonasi/types'
 
 /**
- * Calibrated against real pairs from Data Customer Lokal MGF.xlsx.
+ * Calibrated against real pairs from Data Customer Lokal MGF.xlsx, the glass
+ * dataset this map was built on. Carried over unchanged to ceramics: the
+ * thresholds describe how Indonesian company names vary — legal forms, word
+ * order, branch suffixes — which is a property of the naming, not the product.
+ * Re-check them against a MKR scrape once one has run.
+ *
  * Above AUTO: link without asking. Between the two: send to the review queue.
  * Below REVIEW: no row at all.
  */
@@ -11,11 +16,15 @@ export const REVIEW_THRESHOLD = 0.55
 /**
  * Two businesses this close are on the same site.
  *
- * Names alone miss real pairs: MGF's own "MULIAGLASS DIVISI SAFETY GLASS"
- * scored 0.17 against the scraped "Muliaglass Container Div" — far below the
- * review threshold — while sitting at byte-identical coordinates. Left
- * unmatched it renders twice, once green and once violet, and inflates the
- * untapped-prospect count with MGF's own factory.
+ * Names alone miss real pairs. The measured case, from the glass dataset:
+ * "MULIAGLASS DIVISI SAFETY GLASS" scored 0.17 against the scraped
+ * "Muliaglass Container Div" — far below the review threshold — while sitting
+ * at byte-identical coordinates. Left unmatched it renders twice, once green
+ * and once violet, and inflates the untapped-prospect count with our own site.
+ *
+ * Ceramics has the same shape wherever one buyer trades under several branch
+ * names at one address, which the MKR customer file has in quantity: 454
+ * customer codes across only 280 distinct names.
  *
  * Proximity only ever raises a pair to REVIEW, never to auto: an industrial
  * estate can hold two genuinely different companies at one geocoded point, so
@@ -65,7 +74,7 @@ function classify(score: number): MatchStatus | null {
  * Link a scraped place to a customer.
  *
  * The province gate is not an optimisation — it is the correctness rule. Two
- * different companies sharing a common name (CV KACA MAKMUR appears in several
+ * different companies sharing a common name (CV KERAMIK MAKMUR appears in several
  * provinces) must never collapse into one customer.
  */
 export function findMatch(

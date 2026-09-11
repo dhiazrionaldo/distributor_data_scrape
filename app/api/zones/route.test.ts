@@ -21,7 +21,7 @@ describe('GET /api/zones', () => {
 
   it('includes scraped markers', async () => {
     upsertPlaces(db, [{
-      placeId: 'p1', name: 'KACA X', nameNorm: 'KACA X', address: null,
+      placeId: 'p1', name: 'KERAMIK X', nameNorm: 'KERAMIK X', address: null,
       city: null, provinceCode: 'dki-jakarta', lat: -6.2, lng: 106.8, phone: null,
       website: null, rating: null, ratingCount: null, rawTypes: [], kind: 'unknown',
     }])

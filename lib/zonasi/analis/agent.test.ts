@@ -114,7 +114,7 @@ describe('runAgent', () => {
       type: 'web_search_tool_result',
       tool_use_id: 'ws1',
       content: [
-        { type: 'web_search_result', title: 'Pasar Kaca 2026', url: 'https://contoh.id/a',
+        { type: 'web_search_result', title: 'Pasar Keramik 2026', url: 'https://contoh.id/a',
           encrypted_content: '', page_age: null },
       ],
     } as unknown as Anthropic.ContentBlock
@@ -123,7 +123,7 @@ describe('runAgent', () => {
     const events = await collect(runAgent({ ...base, client }))
 
     const sources = events.find((e) => e.type === 'sources')
-    expect(sources).toMatchObject({ items: [{ title: 'Pasar Kaca 2026', url: 'https://contoh.id/a' }] })
+    expect(sources).toMatchObject({ items: [{ title: 'Pasar Keramik 2026', url: 'https://contoh.id/a' }] })
   })
 
   it('survives a web search error, which arrives as an object not a list', async () => {
