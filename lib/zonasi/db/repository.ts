@@ -8,6 +8,7 @@ import type {
 } from '@/lib/zonasi/types'
 import type { Located } from '@/lib/zonasi/geo/locate'
 import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
+import { readCustomerEdits, applyCustomerPatch } from './overlay'
 
 export class ScrapeInProgressError extends Error {
   constructor() {
@@ -193,9 +194,8 @@ export function upsertCustomers(db: DatabaseSync, rows: RawCustomer[]): number {
   return n
 }
 
-export function listCustomers(db: DatabaseSync): CustomerRow[] {
-  const rows = db.prepare('SELECT * FROM customers ORDER BY id').all() as Record<string, unknown>[]
-  return rows.map((r) => ({
+function toCustomerRow(r: Record<string, unknown>): CustomerRow {
+  return {
     id: Number(r.id),
     code: String(r.code),
     title: (r.title as string) ?? null,
@@ -214,7 +214,25 @@ export function listCustomers(db: DatabaseSync): CustomerRow[] {
     kabCode: (r.kab_code as string) ?? null,
     kecCode: (r.kec_code as string) ?? null,
     located: String(r.located ?? 'none') as LocatedKind,
-  }))
+  }
+}
+
+/**
+ * Every read in this codebase funnels through here, so merging the overlay at
+ * this level means the map, /api/zones, the Analis tools and the national
+ * brief all see hand corrections with no caller changes.
+ */
+export function listCustomers(db: DatabaseSync): CustomerRow[] {
+  const edits = readCustomerEdits(db)
+  const rows = db.prepare('SELECT * FROM customers ORDER BY id').all() as Record<string, unknown>[]
+  const out: CustomerRow[] = []
+  for (const r of rows) {
+    const edit = edits.get(String(r.code))
+    if (edit?.deleted) continue
+    const base = toCustomerRow(r)
+    out.push(edit ? applyCustomerPatch(base, edit.patch) : base)
+  }
+  return out
 }
 
 export function setCustomerGeocode(

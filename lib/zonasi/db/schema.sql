@@ -75,3 +75,24 @@ CREATE TABLE IF NOT EXISTS areas (
 );
 CREATE INDEX IF NOT EXISTS idx_areas_parent ON areas(parent_code);
 CREATE INDEX IF NOT EXISTS idx_areas_level  ON areas(level);
+
+-- Hand edits from /manage. The xlsx ingest writes `customers` freely and the
+-- sweep writes `places` freely; these tables are only ever written by a human,
+-- so an edit survives every future ingest. Same reasoning as `matches`.
+--
+-- `patch` is JSON holding ONLY overridden fields. Mirrored nullable columns
+-- could not express clearing a value: NULL would already mean "no override",
+-- leaving no way to say "this customer genuinely has no phone".
+CREATE TABLE IF NOT EXISTS customer_edits (
+  customer_code TEXT PRIMARY KEY,
+  patch         TEXT NOT NULL DEFAULT '{}',
+  deleted       INTEGER NOT NULL DEFAULT 0,
+  updated_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS place_edits (
+  place_id   TEXT PRIMARY KEY,
+  patch      TEXT NOT NULL DEFAULT '{}',
+  deleted    INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
