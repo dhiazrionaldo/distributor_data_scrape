@@ -2,14 +2,22 @@
 
 import { cookies, headers } from 'next/headers'
 import { redirect } from 'next/navigation'
+import { revalidatePath } from 'next/cache'
 import { timingSafeEqual } from 'node:crypto'
 import { SESSION_COOKIE, MAX_AGE_SECONDS, signSession } from '@/lib/zonasi/auth/token'
-import { authSecret, adminUser, adminPassword } from '@/lib/zonasi/auth/session'
+import { authSecret, adminUser, adminPassword, requireSession } from '@/lib/zonasi/auth/session'
 import { newAttemptState, allowAttempt } from '@/lib/zonasi/auth/throttle'
 import { clientKey } from '@/lib/zonasi/analis/guard'
-import type { LoginState } from './types'
+import { getDb } from '@/lib/zonasi/db/connection'
+import { putCustomerEdit, clearCustomerEdit } from '@/lib/zonasi/db/overlay'
+import {
+  createCustomer, updateManualCustomer, deleteCustomer, isManual,
+} from '@/lib/zonasi/manage/records'
+import { resolveProvince } from '@/lib/zonasi/provinces'
+import { listCustomers } from '@/lib/zonasi/db/repository'
+import type { LoginState, FormState } from './types'
 
-export type { LoginState }
+export type { LoginState, FormState }
 
 // Module scope: one state per server process, same as the analis rate limiter.
 const attempts = newAttemptState()
@@ -56,4 +64,95 @@ export async function logout(): Promise<void> {
   const store = await cookies()
   store.delete(SESSION_COOKIE)
   redirect('/manage/login')
+}
+
+function num(form: FormData, key: string): number | null {
+  const raw = String(form.get(key) ?? '').trim()
+  if (!raw) return null
+  const n = Number(raw)
+  return Number.isFinite(n) ? n : null
+}
+
+function str(form: FormData, key: string): string | null {
+  const raw = String(form.get(key) ?? '').trim()
+  return raw.length ? raw : null
+}
+
+/** Indonesia's bounding box, generously rounded. */
+function inIndonesia(lat: number, lng: number): boolean {
+  return lat >= -11.5 && lat <= 6.5 && lng >= 94.5 && lng <= 141.5
+}
+
+export async function saveCustomer(_prev: FormState, form: FormData): Promise<FormState> {
+  await requireSession()
+
+  const name = str(form, 'name')
+  const city = str(form, 'city')
+  if (!name) return { ok: false, error: 'Nama wajib diisi.' }
+  if (!city) return { ok: false, error: 'Kota wajib diisi.' }
+
+  const province = resolveProvince(str(form, 'provinceCode') ?? city)
+  if (!province) {
+    return { ok: false, error: `Provinsi tidak dikenali: "${str(form, 'provinceCode') ?? city}".` }
+  }
+
+  const lat = num(form, 'lat')
+  const lng = num(form, 'lng')
+  if ((lat === null) !== (lng === null)) {
+    return { ok: false, error: 'Isi lat dan lng bersama-sama, atau kosongkan keduanya.' }
+  }
+  if (lat !== null && lng !== null && !inIndonesia(lat, lng)) {
+    return { ok: false, error: 'Koordinat berada di luar Indonesia.' }
+  }
+
+  const db = getDb()
+  const code = str(form, 'code')
+  const patch = {
+    title: str(form, 'title'),
+    name, city, provinceCode: province,
+    addr1: str(form, 'addr1'), addr2: str(form, 'addr2'), addr3: str(form, 'addr3'),
+    postal: str(form, 'postal'), phone: str(form, 'phone'),
+    lat, lng,
+  }
+
+  if (!code) {
+    createCustomer(db, patch)
+  } else if (isManual(code)) {
+    // No machine source to defend against, so write the base row directly.
+    // Keeping the overlay purely about defending against ingest and sweep
+    // means an M- row never needs a "revert to ERP" it has no ERP value for.
+    updateManualCustomer(db, code, patch)
+  } else {
+    putCustomerEdit(db, code, patch)
+  }
+
+  revalidatePath('/manage/customers')
+  revalidatePath('/')
+  return { ok: true, error: null }
+}
+
+export async function removeCustomer(form: FormData): Promise<void> {
+  await requireSession()
+  const code = String(form.get('code') ?? '')
+  if (code) deleteCustomer(getDb(), code)
+  revalidatePath('/manage/customers')
+  revalidatePath('/')
+}
+
+export async function revertCustomer(form: FormData): Promise<void> {
+  await requireSession()
+  const code = String(form.get('code') ?? '')
+  if (code) clearCustomerEdit(getDb(), code)
+  revalidatePath('/manage/customers')
+  revalidatePath('/')
+}
+
+/** For the tagging combobox in Task 9. */
+export async function searchCustomers(q: string): Promise<{ id: number; code: string; name: string }[]> {
+  await requireSession()
+  const needle = q.trim().toLowerCase()
+  return listCustomers(getDb())
+    .filter((c) => !needle || c.name.toLowerCase().includes(needle))
+    .slice(0, 20)
+    .map((c) => ({ id: c.id, code: c.code, name: c.name }))
 }
