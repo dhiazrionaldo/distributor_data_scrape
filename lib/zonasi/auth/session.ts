@@ -10,8 +10,24 @@ import { SESSION_COOKIE, MAX_AGE_SECONDS, verifySession, type SessionPayload } f
 
 export { SESSION_COOKIE, MAX_AGE_SECONDS, type SessionPayload }
 
+/**
+ * The dev fallback must never leak into production: it is a fixed, publicly
+ * readable string (it's right here in the source), so a production deploy
+ * that relies on it would let anyone who knows it mint a valid `admin`
+ * session without ever touching the login form or its throttle.
+ */
 export function authSecret(): string {
-  return process.env.AUTH_SECRET ?? 'dev-only-insecure-secret'
+  const secret = process.env.AUTH_SECRET
+  if (secret) return secret
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'AUTH_SECRET is not set. Set the AUTH_SECRET environment variable before ' +
+      'deploying to production — without it, /manage session cookies are all ' +
+      'signed with a hardcoded fallback secret and can be forged by anyone who ' +
+      'knows it.',
+    )
+  }
+  return 'dev-only-insecure-secret'
 }
 export function adminUser(): string {
   return process.env.ADMIN_USER ?? 'admin'

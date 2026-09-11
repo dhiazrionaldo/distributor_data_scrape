@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import { describe, it, expect } from 'vitest'
 import { signSession, verifySession, MAX_AGE_SECONDS } from './token'
 
@@ -6,6 +7,16 @@ const NOW = 1_760_000_000_000
 
 function freshToken(sub = 'admin'): string {
   return signSession({ sub, exp: Math.floor(NOW / 1000) + MAX_AGE_SECONDS }, SECRET)
+}
+
+/**
+ * Sign an arbitrary (non-SessionPayload) body so it reaches the JSON-parsing
+ * branch of verifySession rather than being rejected at the signature check.
+ */
+function signRawBody(value: unknown): string {
+  const body = Buffer.from(JSON.stringify(value)).toString('base64url')
+  const sig = createHmac('sha256', SECRET).update(body).digest('base64url')
+  return `${body}.${sig}`
 }
 
 describe('signSession / verifySession', () => {
@@ -37,5 +48,12 @@ describe('signSession / verifySession', () => {
     expect(verifySession('no-dot', SECRET, NOW)).toBeNull()
     expect(verifySession('a.b.c', SECRET, NOW)).toBeNull()
     expect(verifySession('!!!.###', SECRET, NOW)).toBeNull()
+  })
+
+  it('rejects a properly signed but non-object payload without throwing', () => {
+    expect(() => verifySession(signRawBody([1, 2]), SECRET, NOW)).not.toThrow()
+    expect(verifySession(signRawBody([1, 2]), SECRET, NOW)).toBeNull()
+    expect(() => verifySession(signRawBody(null), SECRET, NOW)).not.toThrow()
+    expect(verifySession(signRawBody(null), SECRET, NOW)).toBeNull()
   })
 })
