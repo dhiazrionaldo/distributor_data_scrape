@@ -15,6 +15,7 @@ import {
 } from '@/lib/zonasi/manage/records'
 import { resolveProvince } from '@/lib/zonasi/provinces'
 import { listCustomers, putMatch } from '@/lib/zonasi/db/repository'
+import { resolveCustomerId } from '@/lib/zonasi/manage/tagging'
 import type { LoginState, FormState } from './types'
 
 export type { LoginState, FormState }
@@ -224,8 +225,15 @@ export async function setTag(form: FormData): Promise<void> {
 
   const db = getDb()
   if (tag === 'pelanggan') {
-    const customerId = Number(form.get('customerId'))
-    if (!Number.isFinite(customerId)) return
+    // Validated against real customer ids, not just "is a finite number":
+    // Number(null) and Number('') both coerce to 0, and a stale or typo'd id
+    // would otherwise write a match the map (customerById.get miss) and
+    // /manage/places (tagOf only looks at status) disagree about.
+    const customerId = resolveCustomerId(
+      form.get('customerId'),
+      listCustomers(db).map((c) => c.id),
+    )
+    if (customerId === null) return
     // score 1: a human said so, which outranks any similarity number.
     putMatch(db, { placeId, customerId, score: 1, status: 'confirmed' })
   } else if (tag === 'prospek') {
