@@ -82,6 +82,59 @@ describe('updateManualCustomer', () => {
     expect(c.city).toBe('DEPOK')
     expect(c.lat).toBe(-6.4)
   })
+
+  it('sets geocode_status to exact when coordinates are provided', () => {
+    const code = createCustomer(db, {
+      title: null, name: 'MANUAL TEST', addr1: null, addr2: null, addr3: null,
+      city: 'BEKASI', provinceCode: 'jawa-barat', postal: null, phone: null,
+      lat: null, lng: null,
+    })
+    const before = listCustomers(db).find((x) => x.code === code)!
+    expect(before.geocodeStatus).toBe('failed')
+    expect(before.lat).toBeNull()
+
+    updateManualCustomer(db, code, {
+      title: null, name: 'MANUAL TEST', addr1: null, addr2: null, addr3: null,
+      city: 'BEKASI', provinceCode: 'jawa-barat', postal: null, phone: null,
+      lat: -6.3, lng: 106.9,
+    })
+
+    const after = listCustomers(db).find((x) => x.code === code)!
+    expect(after.geocodeStatus).toBe('exact')
+    expect(after.lat).toBe(-6.3)
+    expect(after.lng).toBe(106.9)
+  })
+
+  it('sets geocode_status back to failed when coordinates are cleared', () => {
+    const code = createCustomer(db, {
+      title: null, name: 'MANUAL TEST', addr1: null, addr2: null, addr3: null,
+      city: 'BEKASI', provinceCode: 'jawa-barat', postal: null, phone: null,
+      lat: -6.3, lng: 106.9,
+    })
+    const withCoords = listCustomers(db).find((x) => x.code === code)!
+    expect(withCoords.geocodeStatus).toBe('exact')
+
+    updateManualCustomer(db, code, {
+      title: null, name: 'MANUAL TEST', addr1: null, addr2: null, addr3: null,
+      city: 'BEKASI', provinceCode: 'jawa-barat', postal: null, phone: null,
+      lat: null, lng: null,
+    })
+
+    const cleared = listCustomers(db).find((x) => x.code === code)!
+    expect(cleared.geocodeStatus).toBe('failed')
+    expect(cleared.lat).toBeNull()
+  })
+
+  it('throws when called with an ERP code', () => {
+    upsertCustomers(db, [customer('1100003')])
+    expect(() => {
+      updateManualCustomer(db, '1100003', {
+        title: null, name: 'CHANGED', addr1: null, addr2: null, addr3: null,
+        city: 'JAKARTA', provinceCode: JKT, postal: null, phone: null,
+        lat: null, lng: null,
+      })
+    }).toThrow('updateManualCustomer: 1100003 is not a manual row; edit it through the overlay instead')
+  })
 })
 
 describe('deleteCustomer', () => {

@@ -70,16 +70,22 @@ export function createCustomer(db: DatabaseSync, input: ManualCustomerInput): st
 export function updateManualCustomer(
   db: DatabaseSync, code: string, input: ManualCustomerInput,
 ): void {
+  if (!isManual(code)) {
+    throw new Error(`updateManualCustomer: ${code} is not a manual row; edit it through the overlay instead`)
+  }
+
+  const geocodeStatus = (input.lat !== null && input.lng !== null) ? 'exact' : 'failed'
+
   db.prepare(`
     UPDATE customers SET
       title=?, name=?, name_norm=?, addr1=?, addr2=?, addr3=?,
-      city=?, province_code=?, postal=?, phone=?, lat=?, lng=?
+      city=?, province_code=?, postal=?, phone=?, lat=?, lng=?, geocode_status=?
     WHERE code=?
   `).run(
     input.title, input.name, normalizeCompanyName(input.name),
     input.addr1, input.addr2, input.addr3,
     input.city, input.provinceCode, input.postal, input.phone,
-    input.lat, input.lng, code,
+    input.lat, input.lng, geocodeStatus, code,
   )
 }
 
