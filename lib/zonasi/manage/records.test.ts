@@ -4,6 +4,7 @@ import { openDb, migrate, upsertCustomers, listCustomers, upsertPlaces, listPlac
 import {
   createCustomer, updateManualCustomer, deleteCustomer, deletePlace, nextManualCode,
 } from './records'
+import { putCustomerEdit, putPlaceEdit, readCustomerEdits, readPlaceEdits } from '@/lib/zonasi/db/overlay'
 import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
 
 const JKT = 'dki-jakarta'
@@ -157,6 +158,18 @@ describe('deleteCustomer', () => {
     upsertCustomers(db, [customer('1100003')])
     expect(listCustomers(db)).toHaveLength(0)
   })
+
+  it('preserves an existing hand-edit patch when tombstoning, instead of discarding it', () => {
+    upsertCustomers(db, [customer('1100003')])
+    putCustomerEdit(db, '1100003', { name: 'CORRECTED NAME' })
+
+    deleteCustomer(db, '1100003')
+
+    const edit = readCustomerEdits(db).get('1100003')!
+    expect(edit.deleted).toBe(true)
+    expect(edit.patch).toEqual({ name: 'CORRECTED NAME' })
+    expect(listCustomers(db)).toHaveLength(0)
+  })
 })
 
 describe('deletePlace', () => {
@@ -171,6 +184,24 @@ describe('deletePlace', () => {
     deletePlace(db, 'P1')
     expect(listPlaces(db)).toHaveLength(0)
     upsertPlaces(db, [p])
+    expect(listPlaces(db)).toHaveLength(0)
+  })
+
+  it('preserves an existing hand-edit patch when tombstoning, instead of discarding it', () => {
+    const p = {
+      placeId: 'P1', name: 'LAUNDRY KERAMIK', nameNorm: 'LAUNDRY KERAMIK',
+      address: null, city: 'JAKARTA', provinceCode: JKT,
+      lat: -6.2, lng: 106.8, phone: null, website: null,
+      rating: null, ratingCount: null, rawTypes: [], kind: 'unknown' as const,
+    }
+    upsertPlaces(db, [p])
+    putPlaceEdit(db, 'P1', { kind: 'distributor' })
+
+    deletePlace(db, 'P1')
+
+    const edit = readPlaceEdits(db).get('P1')!
+    expect(edit.deleted).toBe(true)
+    expect(edit.patch).toEqual({ kind: 'distributor' })
     expect(listPlaces(db)).toHaveLength(0)
   })
 })

@@ -3,6 +3,7 @@ import { normalizeCompanyName } from '@/lib/zonasi/ingest/customers'
 import { upsertCustomers } from '@/lib/zonasi/db/repository'
 import {
   putCustomerEdit, putPlaceEdit, clearCustomerEdit, clearPlaceEdit,
+  readCustomerEdits, readPlaceEdits,
 } from '@/lib/zonasi/db/overlay'
 
 /**
@@ -93,6 +94,13 @@ export function updateManualCustomer(
  * A hand deletion of a machine-sourced row cannot be a real delete: the next
  * ingest or sweep would resurrect it, silently and repeatedly. Hence the
  * tombstone. Rows created here have no machine source, so they can really go.
+ *
+ * Tombstoning must not clobber a patch the row already carried — `putEdit`
+ * (in overlay.ts) writes whatever patch object it is given as the new
+ * `patch` column, so passing `{}` here would silently discard any prior hand
+ * correction (e.g. a corrected `name`/`kind`) the moment the row is deleted.
+ * Reading the existing patch first and passing it straight through keeps
+ * `deleted: true` as the only thing that changes.
  */
 export function deleteCustomer(db: DatabaseSync, code: string): void {
   if (isManual(code)) {
@@ -100,7 +108,8 @@ export function deleteCustomer(db: DatabaseSync, code: string): void {
     db.prepare('DELETE FROM customers WHERE code = ?').run(code)
     return
   }
-  putCustomerEdit(db, code, {}, { deleted: true })
+  const existingPatch = readCustomerEdits(db).get(code)?.patch ?? {}
+  putCustomerEdit(db, code, existingPatch, { deleted: true })
 }
 
 export function deletePlace(db: DatabaseSync, placeId: string): void {
@@ -109,5 +118,6 @@ export function deletePlace(db: DatabaseSync, placeId: string): void {
     db.prepare('DELETE FROM places WHERE place_id = ?').run(placeId)
     return
   }
-  putPlaceEdit(db, placeId, {}, { deleted: true })
+  const existingPatch = readPlaceEdits(db).get(placeId)?.patch ?? {}
+  putPlaceEdit(db, placeId, existingPatch, { deleted: true })
 }
