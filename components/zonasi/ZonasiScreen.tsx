@@ -20,6 +20,8 @@ import { ReviewQueue } from './ReviewQueue'
 import { ScanControl } from './ScanControl'
 import { ZoneSummaryCard } from './ZoneSummaryCard'
 import { MapModeToggle, type MapMode } from './MapModeToggle'
+import { AnalisChat } from './AnalisChat'
+import type { AnalisView } from '@/lib/zonasi/analis/contract'
 
 // Leaflet touches `window` at import time, so it must not render on the
 // server. Loading it lazily also keeps the tile library out of the Zona view.
@@ -120,6 +122,13 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
     marker: selectedMarker,
     area: selectedArea,
   })
+
+  const analisView: AnalisView = {
+    level: drill.level,
+    areaCode: drill.areaCode,
+    islandCode: drill.islandCode,
+    selectedMarkerId: selection?.kind === 'marker' ? selection.id : null,
+  }
 
   // The pane floats over the map, so it needs a visible way out; Escape alone
   // is not discoverable. Same one-step-up behaviour as the Escape handler.
@@ -356,6 +365,7 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
           </aside>
         )}
       </div>
+      <AnalisChat view={analisView} />
     </div>
   )
 }
