@@ -59,9 +59,16 @@ describe('parseMarkdown', () => {
     expect(node.kind === 'p' && node.spans.map((s) => s.kind)).toEqual(['strong', 'text', 'link'])
   })
 
+  it('renders a heading as a bold line rather than literal hashes', () => {
+    expect(parseMarkdown('## Tren Pasar\nPermintaan naik.')).toEqual([
+      { kind: 'p', spans: [{ kind: 'strong', text: 'Tren Pasar' }] },
+      { kind: 'p', spans: [{ kind: 'text', text: 'Permintaan naik.' }] },
+    ])
+  })
+
   it('leaves unsupported syntax as plain text', () => {
-    expect(parseMarkdown('# Judul')[0]).toEqual({
-      kind: 'p', spans: [{ kind: 'text', text: '# Judul' }],
+    expect(parseMarkdown('> kutipan')[0]).toEqual({
+      kind: 'p', spans: [{ kind: 'text', text: '> kutipan' }],
     })
   })
 

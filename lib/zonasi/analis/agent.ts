@@ -64,7 +64,10 @@ export async function* runAgent(
   const system: Anthropic.TextBlockParam[] = [
     // Frozen prefix, cached. Everything volatile lives after this.
     { type: 'text', text: SYSTEM_PROMPT, cache_control: { type: 'ephemeral' } },
-    { type: 'text', text: buildBrief(payload) },
+    // The brief only changes when the data does, so it belongs in the cached
+    // prefix too — and it has to: Haiku 4.5 ignores a prefix under 4096
+    // tokens, which tools plus the system prompt alone do not reach.
+    { type: 'text', text: buildBrief(payload), cache_control: { type: 'ephemeral' } },
   ]
 
   const history: Anthropic.MessageParam[] = opts.messages.map((m) => ({
@@ -80,6 +83,12 @@ export async function* runAgent(
   }
 
   const seen = new Set<string>()
+  // A preamble before a tool call would otherwise run straight into the
+  // answer after it. Break only where a tool intervened: citations also split
+  // text into blocks, often mid-sentence, and those must stay joined. A paused
+  // turn resumes mid-thought, so it adds no break of its own.
+  let wroteText = false
+  let pendingBreak = false
 
   try {
     for (let i = 0; i < MAX_TOOL_ITERATIONS; i++) {
@@ -92,11 +101,17 @@ export async function* runAgent(
       })
 
       for await (const event of stream) {
+        if (event.type === 'content_block_start' && event.content_block.type !== 'text') {
+          pendingBreak = wroteText
+        }
         if (
           event.type === 'content_block_delta' &&
           event.delta.type === 'text_delta'
         ) {
-          yield { type: 'text', delta: event.delta.text }
+          const lead = pendingBreak ? '\n\n' : ''
+          pendingBreak = false
+          wroteText = true
+          yield { type: 'text', delta: lead + event.delta.text }
         }
       }
 

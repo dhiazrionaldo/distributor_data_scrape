@@ -19,6 +19,7 @@ export type MdNode =
 
 const BULLET = /^[-*]\s+(.*)$/
 const NUMBERED = /^\d+[.)]\s+(.*)$/
+const HEADING = /^#{1,6}\s+(.*)$/
 // Bold before link, so **[a](b)** does not split badly.
 const INLINE = /\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g
 
@@ -57,6 +58,12 @@ export function parseMarkdown(src: string): MdNode[] {
 
   for (const block of blocks) {
     const lines = block.split('\n').map((l) => l.trim()).filter(Boolean)
+
+    // The prompt rules out headings, and the model writes them anyway. A bold
+    // line reads as the heading it meant; literal hashes read as a glitch.
+    while (lines.length > 0 && HEADING.test(lines[0])) {
+      nodes.push({ kind: 'p', spans: [{ kind: 'strong', text: lines.shift()!.match(HEADING)![1] }] })
+    }
     if (lines.length === 0) continue
 
     const bullets = lines.every((l) => BULLET.test(l))

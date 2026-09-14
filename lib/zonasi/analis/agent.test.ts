@@ -27,7 +27,12 @@ function fakeClient(script: Anthropic.Message[]): AgentClient {
       turn++
       return {
         async *[Symbol.asyncIterator]() {
-          for (const block of message.content) {
+          for (const [index, block] of message.content.entries()) {
+            yield {
+              type: 'content_block_start',
+              index,
+              content_block: block,
+            } as Anthropic.MessageStreamEvent
             if (block.type === 'text') {
               yield {
                 type: 'content_block_delta',
@@ -98,6 +103,44 @@ describe('runAgent', () => {
     expect(events.filter((e) => e.type === 'tool')).toHaveLength(MAX_TOOL_ITERATIONS)
     const err = events.find((e) => e.type === 'error')
     expect(err?.message).toMatch(/belum selesai/i)
+  })
+
+  it('ends the cached prefix after the brief, not just the system prompt', async () => {
+    // Haiku 4.5 will not cache a prefix under 4096 tokens, and tools plus the
+    // system prompt alone fall short. The brief is what carries it over.
+    let seen: Anthropic.MessageStreamParams | undefined
+    const inner = fakeClient([msg([text('ok')], 'end_turn')])
+    const client: AgentClient = {
+      stream(params) { seen = params; return inner.stream(params) },
+    }
+    await collect(runAgent({ ...base, client }))
+
+    const system = seen?.system as Anthropic.TextBlockParam[]
+    expect(system.at(-1)?.text).toMatch(/Ringkasan Data Nasional/)
+    expect(system.at(-1)?.cache_control).toEqual({ type: 'ephemeral' })
+  })
+
+  it('separates text written before a tool call from the answer after it', async () => {
+    const client = fakeClient([
+      msg([text('Saya cek datanya dulu.'), toolUse('data_overview', {})], 'tool_use'),
+      msg([text('## Hasil')], 'end_turn'),
+    ])
+    const events = await collect(runAgent({ ...base, client }))
+
+    const joined = events.filter((e) => e.type === 'text').map((e) => e.delta).join('')
+    expect(joined).toBe('Saya cek datanya dulu.\n\n## Hasil')
+  })
+
+  it('separates text around a server-side web search in the same turn', async () => {
+    const search = { type: 'server_tool_use', id: 'ws1', name: 'web_search', input: {} } as unknown as Anthropic.ContentBlock
+    const client = fakeClient([
+      msg([text('Saya cari dulu.'), search, text('Berdasarkan sumber,'), text(' permintaan naik.')], 'end_turn'),
+    ])
+    const events = await collect(runAgent({ ...base, client }))
+
+    // Citation-split text blocks stay one sentence; only the tool gets a break.
+    const joined = events.filter((e) => e.type === 'text').map((e) => e.delta).join('')
+    expect(joined).toBe('Saya cari dulu.\n\nBerdasarkan sumber, permintaan naik.')
   })
 
   it('says so when the answer is cut off at max_tokens', async () => {
