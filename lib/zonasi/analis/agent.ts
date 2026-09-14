@@ -108,8 +108,30 @@ export async function* runAgent(
         yield { type: 'sources', items: sources }
       }
 
-      if (message.stop_reason === 'end_turn' || message.stop_reason === 'max_tokens') {
+      if (message.stop_reason === 'end_turn') {
         yield { type: 'done' }
+        return
+      }
+
+      // Truncation must announce itself. At max_tokens the answer stops
+      // mid-sentence, and a bare `done` makes that look like a finished
+      // thought — the exact silent failure this panel cannot afford.
+      if (message.stop_reason === 'max_tokens') {
+        yield {
+          type: 'text',
+          delta: '\n\n(Jawaban terpotong karena mencapai batas panjang. Coba persempit pertanyaannya.)',
+        }
+        yield { type: 'done' }
+        return
+      }
+
+      // A refusal carries no text block at all, so falling through to `done`
+      // would render an empty bubble that reads as a complete answer.
+      if (message.stop_reason === 'refusal') {
+        yield {
+          type: 'error',
+          message: 'Permintaan ini ditolak oleh layanan AI. Coba ubah pertanyaannya.',
+        }
         return
       }
 

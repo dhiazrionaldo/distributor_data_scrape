@@ -100,6 +100,23 @@ describe('runAgent', () => {
     expect(err?.message).toMatch(/belum selesai/i)
   })
 
+  it('says so when the answer is cut off at max_tokens', async () => {
+    const client = fakeClient([msg([text('Provinsi teratas adalah')], 'max_tokens')])
+    const events = await collect(runAgent({ ...base, client }))
+
+    const deltas = events.filter((e) => e.type === 'text').map((e) => e.delta)
+    expect(deltas.at(-1)).toMatch(/terpotong/i)
+    expect(events.at(-1)).toEqual({ type: 'done' })
+  })
+
+  it('reports a refusal as an error rather than an empty answer', async () => {
+    const client = fakeClient([msg([], 'refusal')])
+    const events = await collect(runAgent({ ...base, client }))
+
+    expect(events.some((e) => e.type === 'done')).toBe(false)
+    expect(events.at(-1)).toMatchObject({ type: 'error', message: expect.stringMatching(/ditolak/i) })
+  })
+
   it('resumes a paused server-tool turn instead of truncating', async () => {
     const client = fakeClient([
       msg([text('sedang mencari…')], 'pause_turn'),
