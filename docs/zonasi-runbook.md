@@ -26,6 +26,23 @@ the key silently never reaches the script.
 | `AUTH_SECRET` | Signs the `/manage` session cookie. **Required in production** — the app throws on the first request without it, since without a unique value session cookies are forgeable across deployments. Optional in development, where a hardcoded fallback is used instead. |
 | `ADMIN_USER` | `/manage` login username. Defaults to `admin` when unset. |
 | `ADMIN_PASSWORD` | `/manage` login password. Defaults to `123` when unset. |
+| `ANTHROPIC_API_KEY` | Powers the Analis Pasar chat (`claude-haiku-4-5`). Unset, `/api/analis` refuses with a 503 and the rest of the app is unaffected. |
+
+### Analis Pasar cost and limits
+
+Every question is billed by Anthropic per token. The system prompt and the
+national brief are prompt-cached (~4.6K tokens, read back at a tenth of the
+price on later questions within five minutes), so a plain data question is
+cheap. Questions that trigger web search cost noticeably more: searches are
+billed per use and their result pages enter the context.
+
+The endpoint is same-origin and unauthenticated, like every other route here,
+with a 20-request / 5-minute per-client brake to stop a stuck tab spending real
+money. It is a brake, not a security boundary.
+
+If `cache_read_input_tokens` is ever zero on a follow-up question, something
+volatile has leaked into the cached prefix, or the prefix has dropped below
+Haiku 4.5's 4096-token caching minimum.
 
 `/manage` is the admin area for editing pelanggan and prospek records behind a
 login form — everything under the public map at `/` stays open with no

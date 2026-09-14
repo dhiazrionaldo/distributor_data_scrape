@@ -93,6 +93,21 @@ No new colour is introduced: violet already means prospect, and outline is a
 different visual channel from fill, so the signal survives colour-vision
 deficiency on its own.
 
+## Analis Pasar
+
+A chat on the map (the round button, bottom left) that answers in Indonesian,
+grounded in the scraped data. It reads the database through five read-only
+tools — never the Places API — so asking it questions costs Anthropic tokens
+and nothing else. It knows which zone is open, so "zona ini" means what is on
+screen.
+
+Web search is reserved for market context: industry conditions, competitors,
+construction trends. It is never used to answer a question about our own
+records, and any answer that used it shows its sources.
+
+Needs `ANTHROPIC_API_KEY` in `.env`. Without it the chat reports that the key
+is missing and nothing is called.
+
 ## Commands
 
 | Command | Purpose |
@@ -118,5 +133,6 @@ native compile step.
 | [Drill-down spec](docs/superpowers/specs/2026-08-27-drill-down-design.md) | Three-level navigation and opportunity shading |
 | [Implementation plan](docs/superpowers/plans/2026-08-26-peta-zonasi.md) | Task-by-task build |
 | [Drill-down plan](docs/superpowers/plans/2026-08-27-drill-down.md) | Task-by-task drill-down build |
+| [Analis Pasar spec](docs/superpowers/specs/2026-09-10-analis-pasar-design.md) | The AI market-research chat |
 | [Brand guidelines](docs/brand-guidelines.md) | Zona Emerald palette and voice |
 | [Component specs](docs/design-specs.md) | Layout and component behaviour |

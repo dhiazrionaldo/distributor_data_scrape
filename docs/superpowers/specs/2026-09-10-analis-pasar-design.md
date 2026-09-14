@@ -1,7 +1,7 @@
 # Analis Pasar — Design
 
 Date: 2026-09-10
-Status: designed
+Status: implemented
 
 ## Problem
 
@@ -217,7 +217,10 @@ Caching is a prefix match, so ordering is deliberate. Render order is
 2. **system block 1** — persona + rules + glossary, frozen string,
    `cache_control: { type: 'ephemeral' }`
 3. **system block 2** — the national brief, ~1.5K tokens; changes only when the
-   underlying data changes
+   underlying data changes. Also carries `cache_control`: Haiku 4.5 will not
+   cache a prefix under 4096 tokens, and blocks 1–2 alone fall short — found
+   when verifying against the live API, where nothing cached until this
+   breakpoint was added
 4. **messages** — history, with the current view context prepended to the
    **latest user turn**
 
