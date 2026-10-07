@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseCoord, readCoord, kabKey, buildRegencyIndex, provinceOfRegency, classifyVisit, type VisitRow } from './visits'
+import { parseCoord, readCoord, kabKey, buildRegencyIndex, provinceOfRegency, classifyVisit, toRawCustomer, type VisitRow } from './visits'
 import type { Located } from '@/lib/zonasi/geo/locate'
 
 describe('parseCoord', () => {
@@ -254,5 +254,47 @@ describe('classifyVisit', () => {
       erpDuplicate: false,
     })
     expect(v.kind).toBe('clean')
+  })
+})
+
+describe('toRawCustomer', () => {
+  it('maps every column the customers table needs', () => {
+    expect(toRawCustomer(row({
+      noToko: 'MT250006', namaOutlet: 'CV. MITRA JAYA ALUMINIUM',
+      namaPemilik: 'SUGENG', alamat: 'JL. ALTERNATIF CIBUBUR NO.56',
+      noTlp: '021-8765', kotaName: 'KOTA BEKASI',
+    }), 'jawa-barat', null)).toEqual({
+      code: 'MT250006',
+      // The owner's name, which sales needs; `title` is otherwise unused here.
+      title: 'SUGENG',
+      name: 'CV. MITRA JAYA ALUMINIUM',
+      // normalizeCompanyName strips the CV legal form and the punctuation.
+      nameNorm: 'MITRA JAYA ALUMINIUM',
+      addr1: 'JL. ALTERNATIF CIBUBUR NO.56',
+      addr2: null, addr3: null,
+      city: 'KOTA BEKASI',
+      provinceCode: 'jawa-barat',
+      postal: null,
+      phone: '021-8765',
+    })
+  })
+
+  it('uses the fallback city when MySQL has no regency', () => {
+    const c = toRawCustomer(row({ kotaName: null }), 'dki-jakarta', 'Kota Administrasi Jakarta Timur')
+    expect(c.city).toBe('Kota Administrasi Jakarta Timur')
+  })
+
+  // city is NOT NULL, so something must always land in it.
+  it('never leaves city empty', () => {
+    const c = toRawCustomer(row({ kotaName: null }), 'dki-jakarta', null)
+    expect(c.city).toBe('')
+    expect(c.city).not.toBeNull()
+  })
+
+  it('trims blank strings to null', () => {
+    const c = toRawCustomer(row({ namaPemilik: '  ', alamat: '', noTlp: '   ' }), 'dki-jakarta', null)
+    expect(c.title).toBeNull()
+    expect(c.addr1).toBeNull()
+    expect(c.phone).toBeNull()
   })
 })

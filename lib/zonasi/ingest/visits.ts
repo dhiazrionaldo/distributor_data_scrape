@@ -8,6 +8,7 @@
 
 import type { Located } from '@/lib/zonasi/geo/locate'
 import type { LocatedKind } from '@/lib/zonasi/types'
+import { normalizeCompanyName, type RawCustomer } from '@/lib/zonasi/ingest/customers'
 
 /** Rough land-and-water envelope for Indonesia. Wide on purpose: this rejects
  *  gross errors (a lost minus sign), not near-coast imprecision. */
@@ -196,5 +197,40 @@ export function classifyVisit(input: {
     kabCode: located.kabCode,
     kecCode: located.kecCode,
     located: located.located,
+  }
+}
+
+/** MySQL writes '' and '   ' where it means "nothing". */
+function blankToNull(v: string | null | undefined): string | null {
+  if (v === null || v === undefined) return null
+  const s = String(v).trim()
+  return s.length ? s : null
+}
+
+/**
+ * `code` is `no_toko` verbatim. All 617 values are `MT`-prefixed and 8
+ * characters, no existing customer code starts with `MT`, and — deliberately —
+ * `MT` is not the `M-` that `isManual()` looks for. A visit row therefore
+ * behaves like a machine-sourced row: deleted by tombstone, never hard-deleted,
+ * so a re-import cannot resurrect it.
+ */
+export function toRawCustomer(
+  row: VisitRow,
+  provinceCode: string,
+  fallbackCity: string | null,
+): RawCustomer {
+  return {
+    code: row.noToko,
+    title: blankToNull(row.namaPemilik),
+    name: row.namaOutlet,
+    nameNorm: normalizeCompanyName(row.namaOutlet ?? ''),
+    addr1: blankToNull(row.alamat),
+    addr2: null,
+    addr3: null,
+    // NOT NULL in the schema, so an empty string is the last resort.
+    city: blankToNull(row.kotaName) ?? fallbackCity ?? '',
+    provinceCode,
+    postal: null,
+    phone: blankToNull(row.noTlp),
   }
 }
