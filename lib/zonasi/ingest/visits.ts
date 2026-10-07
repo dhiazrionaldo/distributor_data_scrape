@@ -9,7 +9,7 @@
 import type { Located } from '@/lib/zonasi/geo/locate'
 import type { LocatedKind } from '@/lib/zonasi/types'
 import { normalizeCompanyName, type RawCustomer } from '@/lib/zonasi/ingest/customers'
-import { metresBetween, SAME_SITE_METRES } from '@/lib/zonasi/match/link'
+import { metresBetween, SAME_SITE_METRES, tokenSetScore, AUTO_THRESHOLD } from '@/lib/zonasi/match/link'
 
 /** Rough land-and-water envelope for Indonesia. Wide on purpose: this rejects
  *  gross errors (a lost minus sign), not near-coast imprecision. */
@@ -272,4 +272,39 @@ export function linkStatusFor(metres: number): 'auto' | 'review' | null {
   if (metres <= SAME_BUILDING_METRES) return 'auto'
   if (metres <= SAME_SITE_METRES) return 'review'
   return null
+}
+
+export interface ErpCandidate {
+  code: string
+  name: string
+  nameNorm: string
+}
+
+/**
+ * A surveyed shop that already holds an SAP code must not be imported again
+ * under an MT code.
+ *
+ * Neither distance nor province is used, and both omissions are deliberate.
+ * Every ERP coordinate is an `approximate` geocode of an address string and can
+ * be kilometres out: the three real duplicates found on 2026-10-07 sit 36, 92
+ * and 116 km from their survey point, each across a provincial boundary. A
+ * province gate — the rule `findMatch()` correctly applies when it *auto-links*
+ * — catches zero of them, and would let Mulia's own float plant in as a new
+ * customer.
+ *
+ * The output here is a row held back for a human to judge, so the error costs
+ * are asymmetric: a false flag adds one line to a CSV, a miss adds a phantom
+ * customer that inflates the map for good. Name alone, at the auto threshold.
+ */
+export function findErpDuplicate(
+  nameNorm: string,
+  erp: ErpCandidate[],
+): { code: string; name: string; score: number } | null {
+  let best: { code: string; name: string; score: number } | null = null
+  for (const c of erp) {
+    const score = tokenSetScore(nameNorm, c.nameNorm)
+    if (score < AUTO_THRESHOLD) continue
+    if (!best || score > best.score) best = { code: c.code, name: c.name, score }
+  }
+  return best
 }

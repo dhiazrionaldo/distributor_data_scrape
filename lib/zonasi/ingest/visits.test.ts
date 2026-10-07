@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { parseCoord, readCoord, kabKey, buildRegencyIndex, provinceOfRegency, classifyVisit, toRawCustomer, nearestPlace, linkStatusFor, SAME_BUILDING_METRES, type VisitRow } from './visits'
+import { parseCoord, readCoord, kabKey, buildRegencyIndex, provinceOfRegency, classifyVisit, toRawCustomer, nearestPlace, linkStatusFor, SAME_BUILDING_METRES, findErpDuplicate, type VisitRow } from './visits'
 import type { Located } from '@/lib/zonasi/geo/locate'
-import { SAME_SITE_METRES } from '@/lib/zonasi/match/link'
+import { SAME_SITE_METRES, AUTO_THRESHOLD } from '@/lib/zonasi/match/link'
+import { normalizeCompanyName } from '@/lib/zonasi/ingest/customers'
 
 describe('parseCoord', () => {
   it('reads a plain decimal', () => {
@@ -333,5 +334,55 @@ describe('nearestPlace', () => {
 
   it('returns null when there are no places', () => {
     expect(nearestPlace(-6.34, 106.72, [])).toBeNull()
+  })
+})
+
+describe('findErpDuplicate', () => {
+  const erp = [
+    { code: '1101179', name: 'MULIA INDUSTRINDO Tbk', nameNorm: normalizeCompanyName('MULIA INDUSTRINDO Tbk') },
+    { code: '1100251', name: 'BINTANG MULIA', nameNorm: normalizeCompanyName('BINTANG MULIA') },
+    { code: '1100148', name: 'MULIA', nameNorm: normalizeCompanyName('MULIA') },
+    { code: '1102677', name: 'BINTANG MAS JAYA', nameNorm: normalizeCompanyName('BINTANG MAS JAYA') },
+  ]
+
+  // The three real duplicates measured on 2026-10-07.
+  it('finds an identical name regardless of province', () => {
+    const hit = findErpDuplicate(normalizeCompanyName('PT. MULIA INDUSTRINDO, Tbk'), erp)
+    expect(hit?.code).toBe('1101179')
+    expect(hit?.score).toBeGreaterThanOrEqual(AUTO_THRESHOLD)
+  })
+
+  it('finds BINTANG MULIA', () => {
+    expect(findErpDuplicate(normalizeCompanyName('BINTANG MULIA'), erp)?.code)
+      .toBe('1100251')
+  })
+
+  // normalizeCompanyName strips UD as a legal form, so "MULIA UD" reduces to
+  // "MULIA" and scores 1.00. Probably a different company 588 km away — which
+  // is exactly why a human decides rather than the script.
+  it('flags MULIA UD, leaving the judgement to a human', () => {
+    expect(findErpDuplicate(normalizeCompanyName('MULIA UD'), erp)?.code)
+      .toBe('1100148')
+  })
+
+  it('ignores a partial overlap below the auto threshold', () => {
+    // "BINTANG MAS" vs "BINTANG MAS JAYA" scores 0.67.
+    expect(findErpDuplicate(normalizeCompanyName('BINTANG MAS'), erp)).toBeNull()
+  })
+
+  it('ignores an unrelated name', () => {
+    expect(findErpDuplicate(normalizeCompanyName('TOKO KACA OBOR'), erp)).toBeNull()
+  })
+
+  it('returns null against an empty ERP list', () => {
+    expect(findErpDuplicate('APA SAJA', [])).toBeNull()
+  })
+
+  it('returns the highest-scoring candidate when several pass', () => {
+    const hit = findErpDuplicate(normalizeCompanyName('BINTANG MULIA'), [
+      { code: 'A', name: 'BINTANG', nameNorm: 'BINTANG' },
+      { code: 'B', name: 'BINTANG MULIA', nameNorm: 'BINTANG MULIA' },
+    ])
+    expect(hit?.code).toBe('B')
   })
 })
