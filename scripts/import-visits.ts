@@ -2,9 +2,9 @@
  * Import marketing-visit customers from MySQL into data/zonasi.db.
  *
  *   npm run import:visits -- --dry-run     classify and report, write nothing
- *   npm run import:visits                  apply (backs the database up first)
+ *   npm run import:visits                  refuses: the write path is Task 8
  *
- * Read-only against MySQL. See
+ * Either way the CSV report is written first. Read-only against MySQL. See
  * docs/superpowers/specs/2026-10-07-marketing-visit-import-design.md
  */
 import fs from 'node:fs'
@@ -16,13 +16,13 @@ import { areaByCode } from '@/lib/zonasi/geo/areas'
 import { normalizeCompanyName } from '@/lib/zonasi/ingest/customers'
 import { tokenSetScore } from '@/lib/zonasi/match/link'
 import {
-  readCoord, buildRegencyIndex, provinceOfRegency, classifyVisit, toRawCustomer,
+  readCoord, buildRegencyIndex, provinceOfRegency, classifyVisit,
   nearestPlace, linkStatusFor, findErpDuplicate,
   type VisitRow, type VisitVerdict, type ErpCandidate,
 } from '@/lib/zonasi/ingest/visits'
 
 /** Above this share of regency conflicts something changed upstream, and
- *  importing through it is worse than stopping. 11.2% on 2026-10-07. */
+ *  importing through it is worse than stopping. 11.1% on 2026-10-07. */
 const MAX_CONFLICT_RATE = 0.20
 
 const args = process.argv.slice(2)
@@ -111,7 +111,6 @@ async function main(): Promise<void> {
   const unresolvedRegency: string[] = []
   for (const row of visits) {
     const statedProvince = provinceOfRegency(regencyIndex, row.kotaName)
-    if (statedProvince === null) unresolvedRegency.push(row.kotaName ?? '(kosong)')
 
     // readCoord, never Number(): "-6.188951," is real production data and
     // Number() turns it into NaN. It also applies the bounding box, so locate()
@@ -121,6 +120,11 @@ async function main(): Promise<void> {
       ? null
       : locate(coord.lng, coord.lat)
     const located = probe && probe.provinceCode !== null ? probe : null
+    // Only a risk when the coordinate cannot supply a province either: then the
+    // regency name is the sole source and an unresolved name is an unimportable shop.
+    if (statedProvince === null && located === null) {
+      unresolvedRegency.push(row.kotaName ?? '(kosong)')
+    }
     const geoRegencyName = located?.kabCode
       ? areaByCode(located.kabCode)?.name ?? null
       : null
@@ -151,8 +155,19 @@ async function main(): Promise<void> {
     decided.push({ row, verdict, link, erpHit })
   }
 
-  report(decided, unresolvedRegency)
+  const tripped = report(decided, unresolvedRegency)
+  // The CSV goes out before any exit: the tripwire message tells the operator
+  // to read it.
   writeCsv(decided)
+
+  if (tripped) {
+    console.error(
+      `
+BERHENTI: tingkat bentrok melewati batas ${(MAX_CONFLICT_RATE * 100).toFixed(0)}%.`)
+    console.error('Ada yang berubah di hulu. Periksa CSV dulu.')
+    console.error('Kalau memang disengaja: npm run import:visits -- --ignore-tripwire')
+    process.exit(1)
+  }
 
   if (dryRun) {
     console.log('\n--dry-run: tidak ada perubahan yang ditulis ke database.')
@@ -161,7 +176,8 @@ async function main(): Promise<void> {
   throw new Error('penerapan belum diimplementasikan — lihat Task 8')
 }
 
-function report(decided: Decided[], unresolvedRegency: string[]): void {
+/** Prints the summary. Returns true when the conflict-rate tripwire fired. */
+function report(decided: Decided[], unresolvedRegency: string[]): boolean {
   const clean = decided.filter((d) => d.verdict.kind === 'clean')
   const addressOnly = decided.filter((d) => d.verdict.kind === 'address-only')
   const blocked = decided.filter((d) => d.verdict.kind === 'blocked')
@@ -184,7 +200,7 @@ function report(decided: Decided[], unresolvedRegency: string[]): void {
   // Beyond the brief, by request: customers.province_code is NOT NULL, so a
   // regency name that does not resolve is a shop that silently cannot import.
   const distinctUnresolved = [...new Set(unresolvedRegency)].sort()
-  console.log(`  nama kota tidak terselesaikan   ${nf.format(unresolvedRegency.length)}`)
+  console.log(`  kota tak terbaca & tanpa GPS    ${nf.format(unresolvedRegency.length)}`)
   if (distinctUnresolved.length > 0) {
     console.log(`  nama yang gagal: ${distinctUnresolved.join('; ')}`)
   }
@@ -201,14 +217,7 @@ function report(decided: Decided[], unresolvedRegency: string[]): void {
   console.log(`\nTingkat bentrok koordinat: ${(rate * 100).toFixed(1)}% `
     + `(${nf.format(issue('bentrok-kota'))} dari ${nf.format(verifiable)} yang bisa dicek)`)
 
-  if (rate > MAX_CONFLICT_RATE && !ignoreTripwire) {
-    console.error(
-      `\nBERHENTI: tingkat bentrok ${(rate * 100).toFixed(1)}% melewati batas `
-      + `${(MAX_CONFLICT_RATE * 100).toFixed(0)}%.`)
-    console.error('Ada yang berubah di hulu. Periksa CSV dulu.')
-    console.error('Kalau memang disengaja: npm run import:visits -- --ignore-tripwire')
-    process.exit(1)
-  }
+  return rate > MAX_CONFLICT_RATE && !ignoreTripwire
 }
 
 function writeCsv(decided: Decided[]): void {
