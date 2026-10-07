@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { parseCoord, readCoord, kabKey, buildRegencyIndex, provinceOfRegency } from './visits'
+import { parseCoord, readCoord, kabKey, buildRegencyIndex, provinceOfRegency, classifyVisit, type VisitRow } from './visits'
+import type { Located } from '@/lib/zonasi/geo/locate'
 
 describe('parseCoord', () => {
   it('reads a plain decimal', () => {
@@ -130,5 +131,128 @@ describe('provinceOfRegency', () => {
 
   it('resolves KABUPATEN TOBA SAMOSIR via alias (renamed Toba in 2020)', () => {
     expect(provinceOfRegency(index, 'KABUPATEN TOBA SAMOSIR')).toBe('sumatera-utara')
+  })
+})
+
+function row(over: Partial<VisitRow> = {}): VisitRow {
+  return {
+    extId: 1, noToko: 'MT250001', namaOutlet: 'TOKO KACA CONTOH',
+    namaPemilik: 'BUDI', alamat: 'JL CONTOH NO 1', noTlp: '021-1234',
+    jenisUsaha: 'Retail', lat: '-6.3421395', lng: '106.724906',
+    kotaName: 'KOTA JAKARTA TIMUR',
+    ...over,
+  }
+}
+
+const inJakarta: Located = {
+  provinceCode: 'dki-jakarta', kabCode: '31.75', kecCode: '31.75.08',
+  located: 'exact',
+}
+const inTangsel: Located = {
+  provinceCode: 'banten', kabCode: '36.74', kecCode: '36.74.03',
+  located: 'exact',
+}
+
+describe('classifyVisit', () => {
+  it('accepts a row whose coordinate agrees with its regency', () => {
+    const v = classifyVisit({
+      row: row(), located: inJakarta, statedProvince: 'dki-jakarta',
+      geoRegencyName: 'Kota Administrasi Jakarta Timur', erpDuplicate: false,
+    })
+    expect(v).toEqual({
+      kind: 'clean', lat: -6.3421395, lng: 106.724906,
+      provinceCode: 'dki-jakarta', kabCode: '31.75', kecCode: '31.75.08',
+      located: 'exact',
+    })
+  })
+
+  // MT250001: address says East Jakarta, coordinate lands in South Tangerang.
+  it('drops the coordinate when it contradicts the stated regency', () => {
+    const v = classifyVisit({
+      row: row(), located: inTangsel, statedProvince: 'dki-jakarta',
+      geoRegencyName: 'Kota Tangerang Selatan', erpDuplicate: false,
+    })
+    expect(v).toEqual({
+      kind: 'address-only', provinceCode: 'dki-jakarta',
+      issue: 'bentrok-kota', geoRegency: 'Kota Tangerang Selatan',
+    })
+  })
+
+  // A different regency inside the same province is an ordinary border case.
+  it('accepts a different regency within the same province', () => {
+    const v = classifyVisit({
+      row: row({ kotaName: 'KOTA JAKARTA SELATAN' }),
+      located: inJakarta, statedProvince: 'dki-jakarta',
+      geoRegencyName: 'Kota Administrasi Jakarta Timur', erpDuplicate: false,
+    })
+    expect(v.kind).toBe('clean')
+  })
+
+  it('falls back to the address when locate finds no area', () => {
+    const v = classifyVisit({
+      row: row({ kotaName: 'KOTA SINGKAWANG' }), located: null,
+      statedProvince: 'kalimantan-barat', geoRegencyName: null,
+      erpDuplicate: false,
+    })
+    expect(v).toEqual({
+      kind: 'address-only', provinceCode: 'kalimantan-barat',
+      issue: 'wilayah-tidak-ditemukan', geoRegency: null,
+    })
+  })
+
+  it('falls back to the address when the coordinate is outside Indonesia', () => {
+    const v = classifyVisit({
+      row: row({ lat: '6.2986637', lng: '106.9365214' }), located: null,
+      statedProvince: 'dki-jakarta', geoRegencyName: null, erpDuplicate: false,
+    })
+    expect(v).toEqual({
+      kind: 'address-only', provinceCode: 'dki-jakarta',
+      issue: 'luar-kotak-indonesia', geoRegency: null,
+    })
+  })
+
+  it('falls back to the address when the coordinate is unreadable', () => {
+    const v = classifyVisit({
+      row: row({ lat: 'tidak ada', lng: null }), located: null,
+      statedProvince: 'jawa-barat', geoRegencyName: null, erpDuplicate: false,
+    })
+    expect(v).toEqual({
+      kind: 'address-only', provinceCode: 'jawa-barat',
+      issue: 'koordinat-tidak-terbaca', geoRegency: null,
+    })
+  })
+
+  it('blocks a row with no usable coordinate and no resolvable province', () => {
+    const v = classifyVisit({
+      row: row({ lat: null, lng: null, kotaName: 'KOTA TIDAK ADA' }),
+      located: null, statedProvince: null, geoRegencyName: null,
+      erpDuplicate: false,
+    })
+    expect(v).toEqual({
+      kind: 'blocked', issue: 'provinsi-tidak-bisa-ditentukan', geoRegency: null,
+    })
+  })
+
+  // MT250097 "PT. MULIA INDUSTRINDO" already exists as ERP 1101179.
+  it('blocks a suspected ERP duplicate even when the coordinate is clean', () => {
+    const v = classifyVisit({
+      row: row(), located: inJakarta, statedProvince: 'dki-jakarta',
+      geoRegencyName: 'Kota Administrasi Jakarta Timur', erpDuplicate: true,
+    })
+    expect(v).toEqual({
+      kind: 'blocked', issue: 'dugaan-duplikat-erp',
+      geoRegency: 'Kota Administrasi Jakarta Timur',
+    })
+  })
+
+  // Nothing in the data proves the coordinate right when the name is unknown,
+  // so an unverifiable row keeps its GPS rather than being thrown away.
+  it('accepts a clean coordinate whose regency name cannot be verified', () => {
+    const v = classifyVisit({
+      row: row({ kotaName: 'KOTA TIDAK ADA' }), located: inJakarta,
+      statedProvince: null, geoRegencyName: 'Kota Administrasi Jakarta Timur',
+      erpDuplicate: false,
+    })
+    expect(v.kind).toBe('clean')
   })
 })

@@ -6,6 +6,9 @@
  * exists for. `scripts/import-visits.ts` supplies the I/O.
  */
 
+import type { Located } from '@/lib/zonasi/geo/locate'
+import type { LocatedKind } from '@/lib/zonasi/types'
+
 /** Rough land-and-water envelope for Indonesia. Wide on purpose: this rejects
  *  gross errors (a lost minus sign), not near-coast imprecision. */
 export const INDONESIA_BOX = {
@@ -105,4 +108,93 @@ export function provinceOfRegency(
   if (!kotaName) return null
   const key = kabKey(kotaName)
   return index.get(key) ?? REGENCY_ALIASES.get(key) ?? null
+}
+
+/** One row of `ext_marketingsur_toko`, joined to its regency name. */
+export interface VisitRow {
+  extId: number
+  noToko: string
+  namaOutlet: string
+  namaPemilik: string | null
+  alamat: string | null
+  noTlp: string | null
+  jenisUsaha: string | null
+  /** varchar in MySQL, hence string. */
+  lat: string | null
+  lng: string | null
+  /** `ext_addr_regencies.name` via LEFT JOIN; null when unjoined. */
+  kotaName: string | null
+}
+
+export type VisitVerdict =
+  /** GPS verified against the stated regency. Imported with `exact`. */
+  | {
+      kind: 'clean'
+      lat: number
+      lng: number
+      provinceCode: string
+      kabCode: string | null
+      kecCode: string | null
+      located: LocatedKind
+    }
+  /** The shop is real and its address is good, but the GPS is not usable.
+   *  Imported with a null coordinate for the geocoder to fill in later. */
+  | { kind: 'address-only'; provinceCode: string; issue: VisitIssue; geoRegency: string | null }
+  /** Cannot be imported at all. Reported in the CSV only. */
+  | { kind: 'blocked'; issue: VisitIssue; geoRegency: string | null }
+
+/**
+ * `alamat` and `kota` are filled in by the surveyor independently of the GPS
+ * fix, so when the coordinate's regency disagrees with the stated one, two
+ * fields agree against one and the coordinate is the suspect. Measured on
+ * 2026-10-07: 67 of 596 verifiable rows (11.2%) disagree, with longitudes
+ * 20-40 km too far west.
+ *
+ * Conflict is tested at province level, not regency level: a shop near a
+ * boundary can legitimately sit in the next regency, but not in the next
+ * province.
+ */
+export function classifyVisit(input: {
+  row: VisitRow
+  /** `locate(lng, lat)`, or null when the coordinate was unusable. */
+  located: Located | null
+  /** Province derived from `row.kotaName`, or null when unresolvable. */
+  statedProvince: string | null
+  /** Regency name `locate()` landed in, for the CSV report. */
+  geoRegencyName: string | null
+  erpDuplicate: boolean
+}): VisitVerdict {
+  const { row, located, statedProvince, geoRegencyName, erpDuplicate } = input
+
+  // Checked first: a duplicate must not be created however good its GPS is.
+  if (erpDuplicate) {
+    return { kind: 'blocked', issue: 'dugaan-duplikat-erp', geoRegency: geoRegencyName }
+  }
+
+  const addressOnly = (issue: VisitIssue): VisitVerdict =>
+    statedProvince === null
+      ? { kind: 'blocked', issue: 'provinsi-tidak-bisa-ditentukan', geoRegency: geoRegencyName }
+      : { kind: 'address-only', provinceCode: statedProvince, issue, geoRegency: geoRegencyName }
+
+  const coord = readCoord(row.lat, row.lng)
+  if (typeof coord === 'string') return addressOnly(coord)
+  if (located === null || located.provinceCode === null) {
+    return addressOnly('wilayah-tidak-ditemukan')
+  }
+
+  // Only a province-level disagreement condemns the coordinate, and only when
+  // the stated regency resolved at all — an unknown spelling proves nothing.
+  if (statedProvince !== null && statedProvince !== located.provinceCode) {
+    return addressOnly('bentrok-kota')
+  }
+
+  return {
+    kind: 'clean',
+    lat: coord.lat,
+    lng: coord.lng,
+    provinceCode: located.provinceCode,
+    kabCode: located.kabCode,
+    kecCode: located.kecCode,
+    located: located.located,
+  }
 }
