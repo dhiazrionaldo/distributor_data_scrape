@@ -290,11 +290,16 @@ export interface ErpCandidate {
  * and 116 km from their survey point, each across a provincial boundary. A
  * province gate — the rule `findMatch()` correctly applies when it *auto-links*
  * — catches zero of them, and would let Mulia's own float plant in as a new
- * customer.
+ * customer (documented at lib/zonasi/match/link.ts:19).
  *
  * The output here is a row held back for a human to judge, so the error costs
  * are asymmetric: a false flag adds one line to a CSV, a miss adds a phantom
  * customer that inflates the map for good. Name alone, at the auto threshold.
+ * Deliberate false flags are accepted — e.g. MULIA UD normalizes to MULIA and
+ * scores 1.00 against ERP 1100148 MULIA, but the two are probably different
+ * companies 588 km apart, so a human decides.
+ *
+ * DO NOT add a province parameter or a province gate to this function.
  */
 export function findErpDuplicate(
   nameNorm: string,

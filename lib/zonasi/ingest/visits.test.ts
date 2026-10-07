@@ -379,10 +379,20 @@ describe('findErpDuplicate', () => {
   })
 
   it('returns the highest-scoring candidate when several pass', () => {
-    const hit = findErpDuplicate(normalizeCompanyName('BINTANG MULIA'), [
-      { code: 'A', name: 'BINTANG', nameNorm: 'BINTANG' },
-      { code: 'B', name: 'BINTANG MULIA', nameNorm: 'BINTANG MULIA' },
+    // Two candidates both pass the 0.85 threshold: the lower-scoring comes
+    // first in the array to test that the function picks the best, not the first.
+    // Target is 6 tokens, candidate A adds one more (score 6/7 = 0.857),
+    // candidate B is exact (score 1.0).
+    const target = normalizeCompanyName('BINTANG MULIA JAYA KACA UTAMA SENTOSA')
+    const hit = findErpDuplicate(target, [
+      { code: 'A', name: 'BINTANG MULIA JAYA KACA UTAMA SENTOSA ABADI', nameNorm: normalizeCompanyName('BINTANG MULIA JAYA KACA UTAMA SENTOSA ABADI') },
+      { code: 'B', name: 'BINTANG MULIA JAYA KACA UTAMA SENTOSA', nameNorm: normalizeCompanyName('BINTANG MULIA JAYA KACA UTAMA SENTOSA') },
     ])
     expect(hit?.code).toBe('B')
+    expect(hit?.score).toBe(1.0)
+  })
+
+  it('returns null for an empty name', () => {
+    expect(findErpDuplicate('', erp)).toBeNull()
   })
 })
