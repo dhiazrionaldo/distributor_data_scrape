@@ -9,6 +9,7 @@
 import type { Located } from '@/lib/zonasi/geo/locate'
 import type { LocatedKind } from '@/lib/zonasi/types'
 import { normalizeCompanyName, type RawCustomer } from '@/lib/zonasi/ingest/customers'
+import { metresBetween, SAME_SITE_METRES } from '@/lib/zonasi/match/link'
 
 /** Rough land-and-water envelope for Indonesia. Wide on purpose: this rejects
  *  gross errors (a lost minus sign), not near-coast imprecision. */
@@ -233,4 +234,42 @@ export function toRawCustomer(
     postal: null,
     phone: blankToNull(row.noTlp),
   }
+}
+
+/**
+ * Two points this close are the same shop front.
+ *
+ * The matcher's name score cannot be used here. Measured on 2026-10-07: of 147
+ * visits within 50 m of a scraped place, only 26 scored at or above the auto
+ * threshold and 90 fell below the review threshold — "GABINA GLASS" against
+ * "Toko Kaca Gabina" at 28 m scores 0.25, because Jaccard divides by the union
+ * and the generic words Google prepends inflate it. Meanwhile 195 visits score
+ * above the review threshold against a place over a kilometre away. For this
+ * data the distance is the evidence and the name is noise.
+ */
+export const SAME_BUILDING_METRES = 50
+
+export interface PlaceCandidate {
+  placeId: string
+  lat: number
+  lng: number
+}
+
+export function nearestPlace(
+  lat: number, lng: number, places: PlaceCandidate[],
+): { placeId: string; metres: number } | null {
+  let best: { placeId: string; metres: number } | null = null
+  for (const p of places) {
+    const metres = metresBetween(lat, lng, p.lat, p.lng)
+    if (!best || metres < best.metres) best = { placeId: p.placeId, metres }
+  }
+  return best
+}
+
+/** Beyond SAME_SITE_METRES no row is written at all, so the visit stands as a
+ *  customer of its own with no place. */
+export function linkStatusFor(metres: number): 'auto' | 'review' | null {
+  if (metres <= SAME_BUILDING_METRES) return 'auto'
+  if (metres <= SAME_SITE_METRES) return 'review'
+  return null
 }

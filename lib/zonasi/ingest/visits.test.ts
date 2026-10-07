@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { parseCoord, readCoord, kabKey, buildRegencyIndex, provinceOfRegency, classifyVisit, toRawCustomer, type VisitRow } from './visits'
+import { parseCoord, readCoord, kabKey, buildRegencyIndex, provinceOfRegency, classifyVisit, toRawCustomer, nearestPlace, linkStatusFor, SAME_BUILDING_METRES, type VisitRow } from './visits'
 import type { Located } from '@/lib/zonasi/geo/locate'
+import { SAME_SITE_METRES } from '@/lib/zonasi/match/link'
 
 describe('parseCoord', () => {
   it('reads a plain decimal', () => {
@@ -296,5 +297,41 @@ describe('toRawCustomer', () => {
     expect(c.title).toBeNull()
     expect(c.addr1).toBeNull()
     expect(c.phone).toBeNull()
+  })
+})
+
+describe('linkStatusFor', () => {
+  it('auto-links at the same building', () => {
+    expect(linkStatusFor(0)).toBe('auto')
+    expect(linkStatusFor(7)).toBe('auto')
+    expect(linkStatusFor(SAME_BUILDING_METRES)).toBe('auto')
+  })
+
+  it('sends the same-site band to review', () => {
+    expect(linkStatusFor(SAME_BUILDING_METRES + 0.1)).toBe('review')
+    expect(linkStatusFor(119)).toBe('review')
+    expect(linkStatusFor(SAME_SITE_METRES)).toBe('review')
+  })
+
+  it('writes no link beyond the same-site bound', () => {
+    expect(linkStatusFor(SAME_SITE_METRES + 0.1)).toBeNull()
+    expect(linkStatusFor(5000)).toBeNull()
+  })
+})
+
+describe('nearestPlace', () => {
+  const places = [
+    { placeId: 'near', lat: -6.3421400, lng: 106.7249100 },
+    { placeId: 'far', lat: -6.9000000, lng: 107.6000000 },
+  ]
+
+  it('returns the closest place and its distance', () => {
+    const hit = nearestPlace(-6.3421395, 106.724906, places)
+    expect(hit?.placeId).toBe('near')
+    expect(hit?.metres).toBeLessThan(5)
+  })
+
+  it('returns null when there are no places', () => {
+    expect(nearestPlace(-6.34, 106.72, [])).toBeNull()
   })
 })
