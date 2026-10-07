@@ -47,3 +47,49 @@ export function readCoord(
   }
   return { lat: y, lng: x }
 }
+
+/**
+ * A comparison key for an Indonesian regency name.
+ *
+ * MySQL writes "KABUPATEN PANGKAJENE DAN KEPULAUAN" where `areas` writes
+ * "Pangkajene Kepulauan", and "KABUPATEN MUKOMUKO" where `areas` writes
+ * "Muko Muko". Dropping the tier prefix, the connective DAN and all spacing
+ * makes both pairs agree.
+ *
+ * "KOTA BEKASI" and "KABUPATEN BEKASI" are different regencies, so the tier
+ * prefix is removed only from the front and the remainder must still differ —
+ * which it does, because the city is "Kota Bekasi" in `areas` too.
+ */
+export function kabKey(raw: string): string {
+  const upper = String(raw).toUpperCase()
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim()
+  const withoutTier = upper
+    .replace(/^KABUPATEN\s+/, '')
+    .replace(/^KAB\s+/, '')
+    .replace(/^KOTA\s+ADMINISTRASI\s+/, 'KOTA ')
+  return withoutTier
+    .split(' ')
+    .filter((tok) => tok !== 'DAN' && tok.length > 0)
+    .join('')
+}
+
+/** Regency key -> province code, built once from the `areas` table. */
+export function buildRegencyIndex(
+  areas: { name: string; level: string; parentCode: string | null }[],
+): Map<string, string> {
+  const index = new Map<string, string>()
+  for (const a of areas) {
+    if (a.level !== 'kabupaten' || a.parentCode === null) continue
+    index.set(kabKey(a.name), a.parentCode)
+  }
+  return index
+}
+
+export function provinceOfRegency(
+  index: Map<string, string>,
+  kotaName: string | null | undefined,
+): string | null {
+  if (!kotaName) return null
+  return index.get(kabKey(kotaName)) ?? null
+}

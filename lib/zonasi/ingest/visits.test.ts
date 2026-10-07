@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseCoord, readCoord } from './visits'
+import { parseCoord, readCoord, kabKey, buildRegencyIndex, provinceOfRegency } from './visits'
 
 describe('parseCoord', () => {
   it('reads a plain decimal', () => {
@@ -51,5 +51,69 @@ describe('readCoord', () => {
   it('accepts the box edges', () => {
     expect(readCoord('6.1', '94.9')).toEqual({ lat: 6.1, lng: 94.9 })
     expect(readCoord('-11.2', '141.1')).toEqual({ lat: -11.2, lng: 141.1 })
+  })
+})
+
+describe('kabKey', () => {
+  it('strips the KABUPATEN prefix', () => {
+    expect(kabKey('KABUPATEN ACEH BARAT')).toBe(kabKey('Aceh Barat'))
+  })
+
+  it('strips KOTA and KOTA ADMINISTRASI', () => {
+    expect(kabKey('KOTA JAKARTA TIMUR'))
+      .toBe(kabKey('Kota Administrasi Jakarta Timur'))
+  })
+
+  // areas keeps the Kota prefix on some names, so stripping must be symmetric.
+  it('matches Kota Banda Aceh from either spelling', () => {
+    expect(kabKey('KOTA BANDA ACEH')).toBe(kabKey('Kota Banda Aceh'))
+  })
+
+  // The two production mismatches this function exists to close.
+  it('ignores the word DAN', () => {
+    expect(kabKey('KABUPATEN PANGKAJENE DAN KEPULAUAN'))
+      .toBe(kabKey('Pangkajene Kepulauan'))
+  })
+
+  it('ignores spacing differences', () => {
+    expect(kabKey('KABUPATEN MUKOMUKO')).toBe(kabKey('Muko Muko'))
+  })
+
+  it('ignores punctuation', () => {
+    expect(kabKey('Kab. Bandung')).toBe(kabKey('BANDUNG'))
+  })
+
+  it('does not collapse two genuinely different regencies', () => {
+    expect(kabKey('KOTA BEKASI')).not.toBe(kabKey('KABUPATEN BEKASI'))
+  })
+})
+
+describe('provinceOfRegency', () => {
+  const index = buildRegencyIndex([
+    { name: 'Kota Bekasi', level: 'kabupaten', parentCode: 'jawa-barat' },
+    { name: 'Pangkajene Kepulauan', level: 'kabupaten', parentCode: 'sulawesi-selatan' },
+    { name: 'Muko Muko', level: 'kabupaten', parentCode: 'bengkulu' },
+    { name: 'Jawa Barat', level: 'province', parentCode: null },
+  ])
+
+  it('resolves a regency to its province', () => {
+    expect(provinceOfRegency(index, 'KOTA BEKASI')).toBe('jawa-barat')
+  })
+
+  it('resolves the two awkward spellings', () => {
+    expect(provinceOfRegency(index, 'KABUPATEN PANGKAJENE DAN KEPULAUAN'))
+      .toBe('sulawesi-selatan')
+    expect(provinceOfRegency(index, 'KABUPATEN MUKOMUKO')).toBe('bengkulu')
+  })
+
+  it('returns null for an unknown or missing name', () => {
+    expect(provinceOfRegency(index, 'KOTA TIDAK ADA')).toBeNull()
+    expect(provinceOfRegency(index, null)).toBeNull()
+    expect(provinceOfRegency(index, '')).toBeNull()
+  })
+
+  // Province rows must not pollute a regency lookup.
+  it('indexes only kabupaten rows', () => {
+    expect(provinceOfRegency(index, 'JAWA BARAT')).toBeNull()
   })
 })
