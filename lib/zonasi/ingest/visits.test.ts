@@ -59,7 +59,7 @@ describe('kabKey', () => {
     expect(kabKey('KABUPATEN ACEH BARAT')).toBe(kabKey('Aceh Barat'))
   })
 
-  it('strips KOTA and KOTA ADMINISTRASI', () => {
+  it('normalizes DKI city spellings (KOTA vs KOTA ADMINISTRASI)', () => {
     expect(kabKey('KOTA JAKARTA TIMUR'))
       .toBe(kabKey('Kota Administrasi Jakarta Timur'))
   })
@@ -115,5 +115,20 @@ describe('provinceOfRegency', () => {
   // Province rows must not pollute a regency lookup.
   it('indexes only kabupaten rows', () => {
     expect(provinceOfRegency(index, 'JAWA BARAT')).toBeNull()
+  })
+
+  // The following three regencies are not in the test index because they are
+  // handled by the alias map: name changes (Pasangkayu, Toba) and spelling
+  // differences (Kepulauan Seribu). These tests verify the aliases work.
+  it('resolves KABUPATEN KEPULAUAN SERIBU via alias', () => {
+    expect(provinceOfRegency(index, 'KABUPATEN KEPULAUAN SERIBU')).toBe('dki-jakarta')
+  })
+
+  it('resolves KABUPATEN MAMUJU UTARA via alias (renamed Pasangkayu in 2017)', () => {
+    expect(provinceOfRegency(index, 'KABUPATEN MAMUJU UTARA')).toBe('sulawesi-barat')
+  })
+
+  it('resolves KABUPATEN TOBA SAMOSIR via alias (renamed Toba in 2020)', () => {
+    expect(provinceOfRegency(index, 'KABUPATEN TOBA SAMOSIR')).toBe('sumatera-utara')
   })
 })

@@ -56,9 +56,11 @@ export function readCoord(
  * "Muko Muko". Dropping the tier prefix, the connective DAN and all spacing
  * makes both pairs agree.
  *
- * "KOTA BEKASI" and "KABUPATEN BEKASI" are different regencies, so the tier
- * prefix is removed only from the front and the remainder must still differ —
- * which it does, because the city is "Kota Bekasi" in `areas` too.
+ * KABUPATEN and KAB prefixes are stripped entirely. KOTA is preserved because
+ * a city and its surrounding kabupaten are different regencies (e.g., "KOTA
+ * BEKASI" and "KABUPATEN BEKASI" must remain distinct). KOTA ADMINISTRASI is
+ * normalized to KOTA so DKI cities match (MySQL: "KOTA JAKARTA TIMUR", areas:
+ * "Kota Administrasi Jakarta Timur").
  */
 export function kabKey(raw: string): string {
   const upper = String(raw).toUpperCase()
@@ -86,10 +88,21 @@ export function buildRegencyIndex(
   return index
 }
 
+/** Aliases for regency names that changed or spell differently in MySQL vs areas. */
+const REGENCY_ALIASES = new Map<string, string>([
+  // KABUPATEN KEPULAUAN SERIBU has "KABUPATEN" in MySQL but areas spells it "Administrasi Kepulauan Seribu"
+  ['KEPULAUANSERIBU', 'dki-jakarta'],
+  // KABUPATEN MAMUJU UTARA was renamed to Pasangkayu (official name change 2017)
+  ['MAMUJUUTARA', 'sulawesi-barat'],
+  // KABUPATEN TOBA SAMOSIR was renamed to Toba (official name change 2020)
+  ['TOBASAMOSIR', 'sumatera-utara'],
+])
+
 export function provinceOfRegency(
   index: Map<string, string>,
   kotaName: string | null | undefined,
 ): string | null {
   if (!kotaName) return null
-  return index.get(kabKey(kotaName)) ?? null
+  const key = kabKey(kotaName)
+  return index.get(key) ?? REGENCY_ALIASES.get(key) ?? null
 }
