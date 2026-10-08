@@ -17,6 +17,8 @@ import type { Box, View } from '@/lib/zonasi/client/viewport'
 import type { Marker, AreaSummary, Presence } from '@/lib/zonasi/query/summarize'
 import type { Selection } from '@/lib/zonasi/client/useZones'
 import { Breadcrumb } from './Breadcrumb'
+import { isCustomerState } from '@/lib/zonasi/matchState'
+import type { MarkerState } from '@/lib/zonasi/matchState'
 
 /** Fallback until the container reports its size (first paint, and SSR). */
 const W0 = 1000
@@ -26,6 +28,22 @@ const H0 = 460
 const DRAG_SLOP = 4
 
 const nf = new Intl.NumberFormat('id-ID')
+
+/**
+ * The ring carries the match state, and only on green markers — a prospect is
+ * solid violet either way, so the complexity lands only where it informs.
+ *
+ * Arithmetic, not taste: a customer marker's circumference is 2*pi*5.5 which is
+ * about 35 screen px, so '1 2' reads as roughly 11 fine segments and '3 2' as
+ * about 7 coarse ones. Both are distinguishable from solid and from each other.
+ */
+export const STATE_DASH: Record<MarkerState, string | undefined> = {
+  'customer-confirmed': undefined,
+  'customer-auto': '1 2',
+  'customer-review': '3 2',
+  'prospect-rejected': undefined,
+  'prospect-none': undefined,
+}
 
 /**
  * Markers appear once an area is big enough for a dot to mean something:
@@ -292,7 +310,7 @@ export function ZonaMap({
           <p className="mt-1 text-[12px] text-muted-foreground">
             {hasAnyData
               ? 'Silahkan klik pada area lainnya.'
-              : 'Jalankan pemindaian Places dan geocode pelanggan — lihat runbook.'}
+              : 'Jalankan pemindaian Places dan geocode Customer — lihat runbook.'}
           </p>
         </div>
       )}
@@ -352,8 +370,8 @@ export function ZonaMap({
                 tabIndex={0}
                 aria-label={
                   `${name}: ${nf.format(prospects)} prospek belum digarap, ` +
-                  `${nf.format(customers)} pelanggan` +
-                  (summary?.presence === 'both' ? ' — pelanggan dan prospek' : '') +
+                  `${nf.format(customers)} Customer` +
+                  (summary?.presence === 'both' ? ' — Customer dan prospek' : '') +
                   (canDrill ? '' : ' — wilayah terkecil')
                 }
                 className={canDrill ? 'cursor-pointer outline-none' : 'cursor-default outline-none'}
@@ -465,10 +483,27 @@ export function ZonaMap({
                       // Approximate geocodes keep a thinner ring rather than
                       // losing their fill — still honest, still legible.
                       strokeWidth: m.approximate ? 1 : 2,
-                      // Dashed halo = match awaiting review, so no third hue is needed.
-                      strokeDasharray: m.needsReview ? '2 2' : undefined,
+                      // Dash pattern = match state, so no third hue is needed.
+                      strokeDasharray: isCustomerState(m.state)
+                        ? STATE_DASH[m.state]
+                        : undefined,
                     }}
                   />
+                  {/* Interior dot = marketing visit. Only on green markers: an
+                      unlinked place is scrape-origin by definition, so a violet
+                      marker never carries one. After the import this commonly
+                      coincides with the dotted ring, because all 174 links are
+                      visit-origin and auto or review — that combined glyph is
+                      the intended reading, not a collision. */}
+                  {m.origin === 'visit' && isCustomer && (
+                    <circle
+                      cx={pt[0]}
+                      cy={pt[1]}
+                      r={1.75 / view.k}
+                      vectorEffect="non-scaling-stroke"
+                      style={{ fill: 'var(--color-marker-halo)' }}
+                    />
+                  )}
                   {isSelected && (
                     <circle
                       cx={pt[0]}
@@ -490,7 +525,7 @@ export function ZonaMap({
                     fill="transparent"
                     role="button"
                     tabIndex={0}
-                    aria-label={`${m.name}${m.city ? `, ${m.city}` : ''} — ${isCustomer ? 'pelanggan' : 'prospek'}`}
+                    aria-label={`${m.name}${m.city ? `, ${m.city}` : ''} — ${isCustomer ? 'Customer' : 'prospek'}`}
                     className="cursor-pointer outline-none"
                     onClick={(e) => {
                       if (wasDragged()) return
