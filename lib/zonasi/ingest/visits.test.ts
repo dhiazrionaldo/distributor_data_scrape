@@ -58,6 +58,10 @@ describe('readCoord', () => {
 })
 
 describe('kabKey', () => {
+  it('reduces a name to its exact literal key', () => {
+    expect(kabKey('KABUPATEN ACEH BARAT')).toBe('ACEHBARAT')
+  })
+
   it('strips the KABUPATEN prefix', () => {
     expect(kabKey('KABUPATEN ACEH BARAT')).toBe(kabKey('Aceh Barat'))
   })
@@ -287,10 +291,15 @@ describe('toRawCustomer', () => {
   })
 
   // city is NOT NULL, so something must always land in it.
-  it('never leaves city empty', () => {
+  it('falls back to an empty string, not null, when there is no city at all', () => {
     const c = toRawCustomer(row({ kotaName: null }), 'dki-jakarta', null)
     expect(c.city).toBe('')
     expect(c.city).not.toBeNull()
+  })
+
+  it('treats a whitespace-only regency name as missing and uses the fallback city', () => {
+    const c = toRawCustomer(row({ kotaName: '  ' }), 'dki-jakarta', 'Kota Administrasi Jakarta Timur')
+    expect(c.city).toBe('Kota Administrasi Jakarta Timur')
   })
 
   it('trims blank strings to null', () => {
@@ -322,8 +331,8 @@ describe('linkStatusFor', () => {
 
 describe('nearestPlace', () => {
   const places = [
-    { placeId: 'near', lat: -6.3421400, lng: 106.7249100 },
     { placeId: 'far', lat: -6.9000000, lng: 107.6000000 },
+    { placeId: 'near', lat: -6.3421400, lng: 106.7249100 },
   ]
 
   it('returns the closest place and its distance', () => {
