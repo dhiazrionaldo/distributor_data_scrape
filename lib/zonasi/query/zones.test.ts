@@ -228,20 +228,40 @@ describe('whitespace and unlocated markers in the payload', () => {
 })
 
 describe('marker origin, state and distance', () => {
-  // Uses the helpers already at the top of this file: cust(), addPlaces(), JKT.
   beforeEach(() => {
-    addPlaces(['bare', 'linked-visit'])
-    upsertCustomers(db, [cust('MT250111'), cust('MT250999'), cust('1100001')])
+    addPlaces(['bare', 'linked-visit', 'review-linked', 'non-review-linked', 'review-deleted'])
+    upsertCustomers(db, [cust('MT250111'), cust('MT250999'), cust('1100001'), cust('MT250222')])
     for (const code of ['MT250111', 'MT250999', '1100001']) {
-      // place() puts every fixture place at -6.2 / 106.8, so a customer there
-      // is co-located and the link distance comes out at 0.
+      // place() puts every fixture place at -6.2 / 106.8. These customers are co-located.
       setCustomerGeocode(db, code, { lat: -6.2, lng: 106.8, status: 'exact' })
       setCustomerLocation(db, code, {
         provinceCode: JKT, kabCode: null, kecCode: null, located: 'exact',
       })
     }
-    const id = listCustomers(db).find((c) => c.code === 'MT250111')!.id
-    putMatch(db, { placeId: 'linked-visit', customerId: id, score: 0.3, status: 'auto' })
+    // MT250222 is offset by -0.001 degrees latitude and +0.001 degrees longitude.
+    // At lat -6.2: latitude offset yields ~110.574m, longitude offset yields ~111.3m.
+    // Combined distance: ~155.6 metres. This offset detects both lat/lng and coordinate swaps.
+    const mt250222Id = listCustomers(db).find((c) => c.code === 'MT250222')!.id
+    setCustomerGeocode(db, 'MT250222', { lat: -6.201, lng: 106.801, status: 'exact' })
+    setCustomerLocation(db, 'MT250222', {
+      provinceCode: JKT, kabCode: null, kecCode: null, located: 'exact',
+    })
+
+    const mt250111Id = listCustomers(db).find((c) => c.code === 'MT250111')!.id
+    // 'linked-visit' points to the offset customer to test non-zero distance.
+    putMatch(db, { placeId: 'linked-visit', customerId: mt250222Id, score: 0.3, status: 'auto' })
+
+    // A review match whose customer exists: should set needsReview true and reviewCount 1.
+    putMatch(db, { placeId: 'review-linked', customerId: mt250111Id, score: 0.7, status: 'review' })
+
+    // A non-review match: should not increment reviewCount.
+    putMatch(db, { placeId: 'non-review-linked', customerId: mt250111Id, score: 0.3, status: 'auto' })
+
+    // A review match to a customer ID that doesn't exist (simulating deleted customer).
+    // Temporarily disable foreign key constraints to insert this.
+    db.exec('PRAGMA foreign_keys = OFF')
+    putMatch(db, { placeId: 'review-deleted', customerId: 999, score: 0.7, status: 'review' })
+    db.exec('PRAGMA foreign_keys = ON')
   })
 
   it('gives a bare scraped place origin scrape and state prospect-none', () => {
@@ -255,7 +275,11 @@ describe('marker origin, state and distance', () => {
     const marker = buildZonesPayload(db).markers.find((m) => m.placeId === 'linked-visit')
     expect(marker?.origin).toBe('visit')
     expect(marker?.state).toBe('customer-auto')
-    expect(marker?.matchMetres).toBe(0)
+    // Customer offset: lat -0.001° (south), lng +0.001° (east).
+    // At latitude -6.2°: mPerDegLat = 110574, mPerDegLng = 111320*cos(-6.2°*π/180) ≈ 110573.
+    // dy = -0.001 * 110574 = -110.574, dx = 0.001 * 110573 = 110.573.
+    // distance = sqrt(110.574² + 110.573²) ≈ 156.44 metres.
+    expect(marker?.matchMetres).toBeCloseTo(156.44, 1)
   })
 
   it('gives an ERP customer with no place its own origin', () => {
@@ -271,9 +295,32 @@ describe('marker origin, state and distance', () => {
     expect(marker?.matchMetres).toBeNull()
   })
 
-  it('keeps needsReview in step with the review state', () => {
-    for (const m of buildZonesPayload(db).markers) {
-      expect(m.needsReview).toBe(m.state === 'customer-review')
-    }
+  it('sets needsReview and state to customer-review when review match exists', () => {
+    const payload = buildZonesPayload(db)
+    const marker = payload.markers.find((m) => m.placeId === 'review-linked')
+    expect(marker?.state).toBe('customer-review')
+    expect(marker?.needsReview).toBe(true)
+  })
+
+  it('increments reviewCount only for review matches, not for auto matches', () => {
+    const payload = buildZonesPayload(db)
+    // Only the review-linked match (status 'review') should increment reviewCount.
+    expect(payload.reviewCount).toBe(1)
+  })
+
+  it('does not count review matches whose customer was deleted', () => {
+    const payload = buildZonesPayload(db)
+    const marker = payload.markers.find((m) => m.placeId === 'review-deleted')
+    // The match has status 'review' but customerId 999 is not in the customer set,
+    // simulating a deleted customer. State should be prospect-none, not customer-review.
+    expect(marker?.state).toBe('prospect-none')
+    // needsReview must be false when the customer doesn't exist, even though
+    // the match row has status 'review'. This guards against the bug where
+    // needsReview checked only m?.status instead of the derived state.
+    expect(marker?.needsReview).toBe(false)
+    // reviewCount must stay 1 (only review-linked counted), not 2.
+    // This is the sharpest test: if needsReview reverts to m?.status === 'review',
+    // reviewCount would incorrectly increment here.
+    expect(payload.reviewCount).toBe(1)
   })
 })

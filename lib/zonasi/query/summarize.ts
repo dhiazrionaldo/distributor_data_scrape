@@ -34,7 +34,9 @@ export interface Marker {
   state: MarkerState
   /** Metres between the place and the customer it is linked to, for the
    *  review queue: links are decided by distance while matches.score holds
-   *  name similarity, which reads misleadingly low. Null when not linked. */
+   *  name similarity, which reads misleadingly low. Null when not linked, or
+   *  when the linked customer has no coordinates (unknown, not no-link).
+   *  Test with matchMetres !== null, never truthiness, because 0 is valid. */
   matchMetres: number | null
   placeId: string | null
   customerId: number | null
