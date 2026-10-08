@@ -156,32 +156,56 @@ describe('summarizePlaces — the cards must not move', () => {
     { placeId: 'rejected', kind: 'retail' as const },
     { placeId: 'bare', kind: 'retail' as const },
     { placeId: 'orphan', kind: 'retail' as const },
+    { placeId: 'staleSuggestion', kind: 'retail' as const },
   ]
   const matches = new Map<string, MatchRow>([
     ['confirmed', m({ placeId: 'confirmed', status: 'confirmed' })],
     ['auto', m({ placeId: 'auto', status: 'auto' })],
     ['review', m({ placeId: 'review', status: 'review' })],
     ['rejected', m({ placeId: 'rejected', status: 'rejected' })],
-    // Points at a customer that no longer exists.
+    // Two deliberate behaviour changes in this refactor, both about a match
+    // that names a customer which no longer exists (id 999):
+    //  1. a `confirmed` one used to count as `customer` AND `prospects`; now it
+    //     is a prospect only.
+    //  2. an `auto`/`review` one used to count as `suggested` (the old predicate
+    //     checked customerId !== null but never that the customer existed); now
+    //     it is `belum` and a prospect, not a suggestion.
     ['orphan', m({ placeId: 'orphan', status: 'confirmed', customerId: 999 })],
+    ['staleSuggestion', m({ placeId: 'staleSuggestion', status: 'auto', customerId: 999 })],
   ])
   const customerIds = new Set([7])
 
   it('counts each state once and only once', () => {
     const s = summarizePlaces(places, matches, customerIds)
-    expect(s.total).toBe(6)
+    expect(s.total).toBe(7)
     expect(s.customer).toBe(1)   // only the live confirmed one
     expect(s.suggested).toBe(2)  // auto + review
     expect(s.rejected).toBe(1)
-    expect(s.belum).toBe(4)      // auto, review, bare, orphan
-    expect(s.prospects).toBe(3)  // rejected, bare, orphan
+    expect(s.belum).toBe(5)      // auto, review, bare, orphan, staleSuggestion
+    expect(s.prospects).toBe(4)  // rejected, bare, orphan, staleSuggestion
   })
 
   // The bug this refactor closes: before, `orphan` was counted in BOTH
   // `customer` (tagFor ignored existence) and `prospects` (isProspect did not).
   it('does not count a confirmed match to a deleted customer as a customer', () => {
     const s = summarizePlaces(places, matches, customerIds)
-    expect(s.customer + s.suggested + s.rejected).toBeLessThanOrEqual(s.total)
     expect(s.customer).toBe(1)
+  })
+
+  it('does not count a suggestion naming a deleted customer as a suggestion', () => {
+    const only = summarizePlaces(
+      [{ placeId: 'staleSuggestion', kind: 'retail' as const }], matches, customerIds,
+    )
+    expect(only.suggested).toBe(0)
+    expect(only.belum).toBe(1)
+    expect(only.prospects).toBe(1)
+  })
+
+  // The five states partition every place: customer-confirmed -> customer,
+  // auto/review -> suggested, rejected/none -> prospects. Each row lands in
+  // exactly one of these three counters. (The old double-count broke this.)
+  it('puts every place in exactly one of customer, suggested, prospects', () => {
+    const s = summarizePlaces(places, matches, customerIds)
+    expect(s.customer + s.suggested + s.prospects).toBe(s.total) // 1 + 2 + 4 = 7
   })
 })

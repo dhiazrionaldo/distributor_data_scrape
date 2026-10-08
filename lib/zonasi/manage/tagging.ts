@@ -5,7 +5,7 @@
  * present but empty; `Number(null)` and `Number('')` both coerce to `0`, and
  * a bare `Number.isFinite` guard lets that `0` straight through. That writes
  * a match the map (which cannot resolve customer id 0) and /manage/places
- * (which only looks at match.status) visibly disagree about. A well-formed
+ * (which now also checks the customer exists) visibly disagree about. A well-formed
  * but nonexistent id — a typo, or a customer since deleted — is the same
  * failure by a different path, so both are rejected here in one place.
  */
