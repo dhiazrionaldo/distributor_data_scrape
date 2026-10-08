@@ -31,6 +31,9 @@ export function makeMarker(patch: Partial<Marker> = {}): Marker {
     rawTypes: [],
     approximate: false,
     needsReview: false,
+    origin: 'scrape',
+    state: 'prospect-none',
+    matchMetres: null,
     ...patch,
   }
 }

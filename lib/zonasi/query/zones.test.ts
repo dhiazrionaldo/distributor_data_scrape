@@ -143,7 +143,8 @@ describe('summarize', () => {
     located: 'exact', city: null, source: 'place', placeId: 'p', customerId: null,
     customerCode: null, placeKind: null, address: null, phone: null, website: null,
     rating: null, ratingCount: null, rawTypes: [], approximate: false,
-    needsReview: false, ...over,
+    needsReview: false, origin: 'scrape', state: 'prospect-none',
+    matchMetres: null, ...over,
   })
 
   it('flags an area with prospects and no customers as whitespace', () => {

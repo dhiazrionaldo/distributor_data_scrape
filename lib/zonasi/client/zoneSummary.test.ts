@@ -32,6 +32,9 @@ function marker(over: Partial<Marker> = {}): Marker {
     rawTypes: [],
     approximate: false,
     needsReview: false,
+    origin: 'scrape',
+    state: 'prospect-none',
+    matchMetres: null,
     ...over,
   }
 }
