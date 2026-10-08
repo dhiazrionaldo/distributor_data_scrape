@@ -50,14 +50,20 @@ const SQL = `
 `
 
 async function readVisits(): Promise<VisitRow[]> {
+  const port = Number(process.env.MYSQL_PORT ?? 3306)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error(`MYSQL_PORT must be an integer between 1 and 65535, got "${process.env.MYSQL_PORT}".`)
+  }
   const conn = await mysql.createConnection({
     host: env('MYSQL_HOST'),
-    port: Number(process.env.MYSQL_PORT ?? 3306),
+    port,
     user: env('MYSQL_USER'),
     password: env('MYSQL_PASSWORD'),
     connectTimeout: 15000,
   })
   try {
+    // Turns "read-only by convention" into a guarantee on a server we do not own.
+    await conn.query('SET SESSION TRANSACTION READ ONLY')
     const [rows] = await conn.query(SQL)
     return (rows as Record<string, unknown>[]).map((r) => ({
       extId: Number(r.ext_id),
@@ -72,7 +78,8 @@ async function readVisits(): Promise<VisitRow[]> {
       kotaName: r.kota_name === null ? null : String(r.kota_name),
     }))
   } finally {
-    await conn.end()
+    // A failure to close must not replace the original error.
+    await conn.end().catch(() => {})
   }
 }
 
@@ -82,6 +89,9 @@ export interface Decided {
   /** Only for a clean row that sits near a scraped place. */
   link: { placeId: string; metres: number; status: 'auto' | 'review'; score: number } | null
   erpHit: { code: string; name: string; score: number } | null
+  /** Regency name did not resolve, yet GPS supplied a province: imported, but
+   *  nothing cross-checked the coordinate against a stated regency. */
+  unverified: boolean
 }
 
 async function main(): Promise<void> {
@@ -152,7 +162,8 @@ async function main(): Promise<void> {
       }
     }
 
-    decided.push({ row, verdict, link, erpHit })
+    const unverified = verdict.kind === 'clean' && statedProvince === null && located !== null
+    decided.push({ row, verdict, link, erpHit, unverified })
   }
 
   const tripped = report(decided, unresolvedRegency)
@@ -181,6 +192,7 @@ function report(decided: Decided[], unresolvedRegency: string[]): boolean {
   const clean = decided.filter((d) => d.verdict.kind === 'clean')
   const addressOnly = decided.filter((d) => d.verdict.kind === 'address-only')
   const blocked = decided.filter((d) => d.verdict.kind === 'blocked')
+  const unverified = decided.filter((d) => d.unverified)
 
   const issue = (name: string) =>
     decided.filter((d) => d.verdict.kind !== 'clean' && d.verdict.issue === name).length
@@ -205,14 +217,26 @@ function report(decided: Decided[], unresolvedRegency: string[]): boolean {
     console.log(`  nama yang gagal: ${distinctUnresolved.join('; ')}`)
   }
 
+  console.log(`  diimpor, GPS tak terverifikasi  ${nf.format(unverified.length)}  (kota MySQL tak terbaca, koordinat tidak diperiksa silang)`)
+
   const auto = decided.filter((d) => d.link?.status === 'auto').length
   const review = decided.filter((d) => d.link?.status === 'review').length
   console.log('\nTautan ke places:')
   console.log(`  <=50m  -> auto                  ${nf.format(auto)}`)
   console.log(`  50-120m -> review               ${nf.format(review)}`)
   console.log(`  berdiri sendiri                 ${nf.format(clean.length - auto - review)}`)
+  // Two visits within range of one place collapse to one link on the write path
+  // (upsert on place_id), so row counts can overstate what will be written.
+  const distinctPlaces = new Set(
+    decided.flatMap((d) => (d.link ? [d.link.placeId] : [])),
+  ).size
+  console.log(`  place_id berbeda di semua tautan ${nf.format(distinctPlaces)}`)
+  if (distinctPlaces < auto + review) {
+    console.warn(`  PERINGATAN: ${nf.format(auto + review)} tautan tetapi hanya ${nf.format(distinctPlaces)} place berbeda — `
+      + 'beberapa kunjungan berebut place yang sama; hanya satu yang akan bertahan.')
+  }
 
-  const verifiable = clean.length + issue('bentrok-kota')
+  const verifiable = clean.length - unverified.length + issue('bentrok-kota')
   const rate = verifiable === 0 ? 0 : issue('bentrok-kota') / verifiable
   console.log(`\nTingkat bentrok koordinat: ${(rate * 100).toFixed(1)}% `
     + `(${nf.format(issue('bentrok-kota'))} dari ${nf.format(verifiable)} yang bisa dicek)`)
@@ -227,9 +251,18 @@ function writeCsv(decided: Decided[]): void {
     'masalah', 'tindakan', 'dugaan_duplikat_erp',
   ]
   const rows = decided
-    .filter((d) => d.verdict.kind !== 'clean')
+    .filter((d) => d.verdict.kind !== 'clean' || d.unverified)
     .map((d) => {
-      const v = d.verdict as Exclude<VisitVerdict, { kind: 'clean' }>
+      if (d.verdict.kind === 'clean') {
+        return [
+          d.row.noToko, String(d.row.extId), d.row.namaOutlet, d.row.jenisUsaha ?? '',
+          d.row.alamat ?? '', d.row.kotaName ?? '', '',
+          d.row.lat ?? '', d.row.lng ?? '', 'kota-mysql-tidak-terbaca',
+          'diimpor, GPS tak terverifikasi',
+          d.erpHit ? `${d.erpHit.code} ${d.erpHit.name} (${d.erpHit.score.toFixed(2)})` : '',
+        ]
+      }
+      const v = d.verdict
       return [
         d.row.noToko, String(d.row.extId), d.row.namaOutlet, d.row.jenisUsaha ?? '',
         d.row.alamat ?? '', d.row.kotaName ?? '', v.geoRegency ?? '',
