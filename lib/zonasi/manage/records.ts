@@ -5,12 +5,12 @@ import {
   putCustomerEdit, putPlaceEdit, clearCustomerEdit, clearPlaceEdit,
   readCustomerEdits, readPlaceEdits,
 } from '@/lib/zonasi/db/overlay'
+// Moved to lib/zonasi/origin.ts so summarize.ts can reach isManual without
+// reaching this file, which imports the repository. Imported for the five uses
+// below, and re-exported because three call sites import them from here.
+import { MANUAL_PREFIX, isManual } from '@/lib/zonasi/origin'
 
-/**
- * ERP customer codes are numeric ("1100003") and Google place ids are opaque
- * Google strings, so an "M-" prefix can never collide with either.
- */
-export const MANUAL_PREFIX = 'M-'
+export { MANUAL_PREFIX, isManual }
 
 export interface ManualCustomerInput {
   title: string | null
@@ -24,10 +24,6 @@ export interface ManualCustomerInput {
   phone: string | null
   lat: number | null
   lng: number | null
-}
-
-export function isManual(key: string): boolean {
-  return key.startsWith(MANUAL_PREFIX)
 }
 
 export function nextManualCode(db: DatabaseSync): string {
