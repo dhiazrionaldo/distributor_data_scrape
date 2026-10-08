@@ -226,3 +226,54 @@ describe('whitespace and unlocated markers in the payload', () => {
     expect(marker.located).toBe('exact')
   })
 })
+
+describe('marker origin, state and distance', () => {
+  // Uses the helpers already at the top of this file: cust(), addPlaces(), JKT.
+  beforeEach(() => {
+    addPlaces(['bare', 'linked-visit'])
+    upsertCustomers(db, [cust('MT250111'), cust('MT250999'), cust('1100001')])
+    for (const code of ['MT250111', 'MT250999', '1100001']) {
+      // place() puts every fixture place at -6.2 / 106.8, so a customer there
+      // is co-located and the link distance comes out at 0.
+      setCustomerGeocode(db, code, { lat: -6.2, lng: 106.8, status: 'exact' })
+      setCustomerLocation(db, code, {
+        provinceCode: JKT, kabCode: null, kecCode: null, located: 'exact',
+      })
+    }
+    const id = listCustomers(db).find((c) => c.code === 'MT250111')!.id
+    putMatch(db, { placeId: 'linked-visit', customerId: id, score: 0.3, status: 'auto' })
+  })
+
+  it('gives a bare scraped place origin scrape and state prospect-none', () => {
+    const marker = buildZonesPayload(db).markers.find((m) => m.placeId === 'bare')
+    expect(marker?.origin).toBe('scrape')
+    expect(marker?.state).toBe('prospect-none')
+    expect(marker?.matchMetres).toBeNull()
+  })
+
+  it('gives a place linked to an MT customer origin visit, not scrape', () => {
+    const marker = buildZonesPayload(db).markers.find((m) => m.placeId === 'linked-visit')
+    expect(marker?.origin).toBe('visit')
+    expect(marker?.state).toBe('customer-auto')
+    expect(marker?.matchMetres).toBe(0)
+  })
+
+  it('gives an ERP customer with no place its own origin', () => {
+    const marker = buildZonesPayload(db).markers.find((m) => m.id === 'customer:1100001')
+    expect(marker?.origin).toBe('erp')
+    expect(marker?.matchMetres).toBeNull()
+  })
+
+  it('gives a standalone visit customer origin visit and a null distance', () => {
+    const marker = buildZonesPayload(db).markers.find((m) => m.id === 'customer:MT250999')
+    expect(marker?.origin).toBe('visit')
+    expect(marker?.state).toBe('prospect-none')
+    expect(marker?.matchMetres).toBeNull()
+  })
+
+  it('keeps needsReview in step with the review state', () => {
+    for (const m of buildZonesPayload(db).markers) {
+      expect(m.needsReview).toBe(m.state === 'customer-review')
+    }
+  })
+})

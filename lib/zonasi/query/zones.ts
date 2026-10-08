@@ -1,6 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { listCustomers, listPlaces, listMatches, latestRun } from '@/lib/zonasi/db/repository'
 import { markerStateOf, isCustomerState } from '@/lib/zonasi/matchState'
+import { originOf } from '@/lib/zonasi/origin'
+import { metresBetween } from '@/lib/zonasi/match/link'
 import { summarize } from './summarize'
 import type { Marker, UnplacedCustomer, ZonesPayload } from './summarize'
 
@@ -29,7 +31,12 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       ? customerById.get(m.customerId) ?? null
       : null
 
-    if (m?.status === 'review') reviewCount++
+    if (state === 'customer-review') reviewCount++
+
+    const matchMetres = linked && linked.lat !== null && linked.lng !== null
+      ? metresBetween(p.lat, p.lng, linked.lat, linked.lng)
+      : null
+
     if (linked) coveredCustomers.add(linked.id)
 
     markers.push({
@@ -44,6 +51,9 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       located: p.located,
       city: p.city,
       source: 'place',
+      origin: originOf(linked?.code ?? null),
+      state,
+      matchMetres,
       placeId: p.placeId,
       customerId: linked?.id ?? null,
       customerCode: linked?.code ?? null,
@@ -55,7 +65,7 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       ratingCount: p.ratingCount,
       rawTypes: p.rawTypes,
       approximate: false,
-      needsReview: m?.status === 'review',
+      needsReview: state === 'customer-review',
     })
   }
 
@@ -83,6 +93,9 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       located: c.located,
       city: c.city,
       source: 'customer',
+      origin: originOf(c.code),
+      state: 'prospect-none',
+      matchMetres: null,
       placeId: null,
       customerId: c.id,
       customerCode: c.code,

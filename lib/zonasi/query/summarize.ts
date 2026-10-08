@@ -11,6 +11,8 @@ import { binFor } from './bins'
 // Type-only, so it is erased at compile time and never pulls node:sqlite in.
 import type { RunRow } from '@/lib/zonasi/db/repository'
 import type { AreaLevel, LocatedKind, PlaceKind, ProvinceCode } from '@/lib/zonasi/types'
+import type { Origin } from '@/lib/zonasi/origin'
+import type { MarkerState } from '@/lib/zonasi/matchState'
 
 export interface Marker {
   id: string
@@ -24,6 +26,16 @@ export interface Marker {
   located: LocatedKind
   city: string | null
   source: 'place' | 'customer'
+  /** Which registry this marker's identity came from. A place linked to a
+   *  customer takes that customer's origin, never 'scrape', so filtering to
+   *  survey data includes survey shops Google also found. */
+  origin: Origin
+  /** What the match means, from lib/zonasi/matchState.ts. Drives the ring. */
+  state: MarkerState
+  /** Metres between the place and the customer it is linked to, for the
+   *  review queue: links are decided by distance while matches.score holds
+   *  name similarity, which reads misleadingly low. Null when not linked. */
+  matchMetres: number | null
   placeId: string | null
   customerId: number | null
   customerCode: string | null
