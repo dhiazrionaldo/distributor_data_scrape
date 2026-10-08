@@ -47,7 +47,12 @@ export function markerStateOf(
   }
   if (match.status === 'confirmed') return 'customer-confirmed'
   if (match.status === 'review') return 'customer-review'
-  return 'customer-auto'
+  if (match.status === 'auto') return 'customer-auto'
+  // Exhaustiveness: a new MatchStatus member makes this assignment a type
+  // error, which is the point. Deciding what a new status means on the map is
+  // not something a fall-through should do silently.
+  const unreachable: never = match.status
+  throw new Error(`markerStateOf: status tidak dikenal: ${String(unreachable)}`)
 }
 
 /** Drawn green on the map. */
@@ -60,7 +65,7 @@ export function isSuggestion(s: MarkerState): boolean {
   return s === 'customer-auto' || s === 'customer-review'
 }
 
-/** No human decision either way — /manage's `belum`. */
+/** No human decision either way — /manage's `belum`. Includes suggestions: overlaps isSuggestion on {auto, review}. */
 export function isUndecided(s: MarkerState): boolean {
   return s === 'customer-auto' || s === 'customer-review' || s === 'prospect-none'
 }

@@ -83,20 +83,20 @@ describe('the derived predicates', () => {
 // asking status !== 'rejected'. Those agree only because MatchStatus has
 // exactly four members. This goes red the day somebody adds a fifth.
 describe('the map rule and the /manage rule agree for every status', () => {
-  const ALL: MatchStatus[] = ['auto', 'confirmed', 'rejected', 'review']
+  // A table rather than an array: `satisfies Record<MatchStatus, …>` makes tsc
+  // fail on a missing key, so adding a fifth status cannot slip through, and the
+  // loop below then visits it automatically.
+  const ALL = {
+    auto: true, confirmed: true, rejected: true, review: true,
+  } satisfies Record<MatchStatus, true>
 
-  it('covers every member of MatchStatus', () => {
-    // If this fails, a status was added and the cases below are incomplete.
-    expect(ALL).toHaveLength(4)
-  })
-
-  for (const status of ALL) {
+  for (const status of Object.keys(ALL) as MatchStatus[]) {
     it(`agrees for status "${status}"`, () => {
       const m = match({ status })
-      const mapRule = status === 'auto' || status === 'confirmed' || status === 'review'
-      const manageRule = status !== 'rejected'
-      expect(mapRule).toBe(manageRule)
-      expect(isCustomerState(markerStateOf(m, exists))).toBe(mapRule)
+      // The rule both surfaces used to implement separately. Stated once here,
+      // then checked against the real function.
+      const expectedCustomer = status !== 'rejected'
+      expect(isCustomerState(markerStateOf(m, exists))).toBe(expectedCustomer)
     })
   }
 })
