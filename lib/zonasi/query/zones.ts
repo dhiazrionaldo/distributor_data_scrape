@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { listCustomers, listPlaces, listMatches, latestRun } from '@/lib/zonasi/db/repository'
+import { markerStateOf, isCustomerState } from '@/lib/zonasi/matchState'
 import { summarize } from './summarize'
 import type { Marker, UnplacedCustomer, ZonesPayload } from './summarize'
 
@@ -23,12 +24,10 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
 
   for (const p of places) {
     const m = byPlace.get(p.placeId)
-    // 'rejected' means a human said this is NOT the customer, so it is a prospect.
-    const linked =
-      m && m.customerId !== null &&
-      (m.status === 'auto' || m.status === 'confirmed' || m.status === 'review')
-        ? customerById.get(m.customerId) ?? null
-        : null
+    const state = markerStateOf(m, (id) => customerById.has(id))
+    const linked = isCustomerState(state) && m?.customerId != null
+      ? customerById.get(m.customerId) ?? null
+      : null
 
     if (m?.status === 'review') reviewCount++
     if (linked) coveredCustomers.add(linked.id)

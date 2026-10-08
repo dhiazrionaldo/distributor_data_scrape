@@ -1,0 +1,187 @@
+import { describe, it, expect } from 'vitest'
+import {
+  locationOf, summarizeCustomers, filterCustomers,
+  summarizePlaces, filterPlaces,
+} from './summary'
+import type { MatchRow } from '@/lib/zonasi/db/repository'
+import type { PlaceKind } from '@/lib/zonasi/types'
+
+const cust = (over: Partial<{
+  code: string; provinceCode: string; lat: number | null; lng: number | null
+  geocodeStatus: 'exact' | 'approximate' | 'city_centroid' | 'failed'
+}> = {}) => ({
+  code: 'C1', provinceCode: 'bali', lat: -8.6, lng: 115.2, geocodeStatus: 'exact' as const, ...over,
+})
+
+describe('locationOf', () => {
+  it('is missing whenever a coordinate is absent, whatever the status says', () => {
+    expect(locationOf(cust({ lat: null, lng: null, geocodeStatus: 'exact' }))).toBe('missing')
+  })
+
+  it('is missing when geocoding failed', () => {
+    expect(locationOf(cust({ geocodeStatus: 'failed' }))).toBe('missing')
+  })
+
+  it('maps the geocoder statuses', () => {
+    expect(locationOf(cust())).toBe('exact')
+    expect(locationOf(cust({ geocodeStatus: 'approximate' }))).toBe('approximate')
+    expect(locationOf(cust({ geocodeStatus: 'city_centroid' }))).toBe('city')
+  })
+})
+
+describe('summarizeCustomers', () => {
+  const rows = [
+    cust({ code: 'A', provinceCode: 'bali' }),
+    cust({ code: 'B', provinceCode: 'bali', geocodeStatus: 'approximate' }),
+    cust({ code: 'C', provinceCode: 'jambi', geocodeStatus: 'city_centroid' }),
+    cust({ code: 'M-0001', provinceCode: 'jambi', lat: null, lng: null }),
+  ]
+
+  it('counts location quality, sources and provinces', () => {
+    expect(summarizeCustomers(rows, new Set(['B']))).toEqual({
+      total: 4, provinces: 2, onMap: 3,
+      exact: 1, approximate: 1, city: 1, missing: 1,
+      manual: 1, edited: 1,
+    })
+  })
+
+  it('is all zeros for no rows', () => {
+    expect(summarizeCustomers([], new Set()).total).toBe(0)
+  })
+})
+
+describe('filterCustomers', () => {
+  const rows = [
+    cust({ code: 'A' }),
+    cust({ code: 'B', geocodeStatus: 'approximate' }),
+    cust({ code: 'C', geocodeStatus: 'city_centroid' }),
+    cust({ code: 'M-0001', lat: null, lng: null }),
+  ]
+  const codes = (view: Parameters<typeof filterCustomers>[1]) =>
+    filterCustomers(rows, view, new Set(['C'])).map((r) => r.code)
+
+  it('passes everything through for "all" and unknown views', () => {
+    expect(codes('all')).toEqual(['A', 'B', 'C', 'M-0001'])
+    expect(codes('nonsense' as never)).toEqual(['A', 'B', 'C', 'M-0001'])
+  })
+
+  it('"check" is approximate and city-centre locations together', () => {
+    expect(codes('check')).toEqual(['B', 'C'])
+  })
+
+  it('"missing" is rows the map cannot plot', () => {
+    expect(codes('missing')).toEqual(['M-0001'])
+  })
+
+  it('"changed" is hand edits and hand-made rows', () => {
+    expect(codes('changed')).toEqual(['C', 'M-0001'])
+  })
+})
+
+const place = (placeId: string, kind: PlaceKind) => ({ placeId, kind })
+const match = (placeId: string, status: MatchRow['status'], customerId: number | null = 7): MatchRow =>
+  ({ placeId, status, customerId, score: 0.9, decidedAt: null })
+
+describe('summarizePlaces', () => {
+  it('counts kinds, human tags, and pending suggestions', () => {
+    const places = [
+      place('P1', 'distributor'), place('P2', 'retail'), place('P3', 'retail'),
+      place('P4', 'unknown'), place('P5', 'processor'),
+    ]
+    const matches = new Map([
+      ['P1', match('P1', 'confirmed')],
+      ['P2', match('P2', 'rejected', null)],
+      ['P3', match('P3', 'auto')],
+      ['P4', match('P4', 'review')],
+    ])
+    expect(summarizePlaces(places, matches, new Set([7]))).toEqual({
+      total: 5, distributor: 1, processor: 1, retail: 2, unknown: 1,
+      prospects: 2, customer: 1, rejected: 1, belum: 3, suggested: 2,
+    })
+  })
+
+  it('does not count a suggestion that names no customer', () => {
+    const out = summarizePlaces([place('P1', 'retail')], new Map([['P1', match('P1', 'review', null)]]), new Set([7]))
+    expect(out.suggested).toBe(0)
+  })
+
+  it('counts prospects exactly as the map draws them', () => {
+    const places = [place('P1', 'retail'), place('P2', 'retail'), place('P3', 'retail'), place('P4', 'retail')]
+    const matches = new Map([
+      ['P1', match('P1', 'auto')], // linked: a customer on the map
+      ['P2', match('P2', 'rejected', null)], // a human said no: a prospect
+      ['P3', match('P3', 'confirmed', 99)], // names a customer that no longer exists: a prospect
+    ])
+    expect(summarizePlaces(places, matches, new Set([7])).prospects).toBe(3)
+  })
+})
+
+describe('filterPlaces', () => {
+  const places = [place('P1', 'retail'), place('P2', 'retail'), place('P3', 'retail'), place('P4', 'retail')]
+  const matches = new Map([
+    ['P1', match('P1', 'confirmed')],
+    ['P2', match('P2', 'auto')],
+    ['P4', match('P4', 'rejected', null)],
+  ])
+  const ids = (tag: string) => filterPlaces(places, tag, matches, new Set([7])).map((p) => p.placeId)
+
+  it('filters by human tag', () => {
+    expect(ids('customer')).toEqual(['P1'])
+    expect(ids('bukan')).toEqual(['P4'])
+    expect(ids('belum')).toEqual(['P2', 'P3'])
+  })
+
+  it('"prospek" is what the map shows as prospects', () => {
+    expect(ids('prospek')).toEqual(['P3', 'P4'])
+  })
+
+  it('"saran" is untagged rows the matcher has a customer for', () => {
+    expect(ids('saran')).toEqual(['P2'])
+  })
+
+  it('passes everything through for an empty or unknown tag', () => {
+    expect(ids('')).toEqual(['P1', 'P2', 'P3', 'P4'])
+    expect(ids('x')).toEqual(['P1', 'P2', 'P3', 'P4'])
+  })
+})
+
+describe('summarizePlaces — the cards must not move', () => {
+  function m(over: Partial<MatchRow>): MatchRow {
+    return { placeId: 'x', customerId: 7, score: 0.9, status: 'auto', decidedAt: null, ...over }
+  }
+  const places = [
+    { placeId: 'confirmed', kind: 'retail' as const },
+    { placeId: 'auto', kind: 'retail' as const },
+    { placeId: 'review', kind: 'retail' as const },
+    { placeId: 'rejected', kind: 'retail' as const },
+    { placeId: 'bare', kind: 'retail' as const },
+    { placeId: 'orphan', kind: 'retail' as const },
+  ]
+  const matches = new Map<string, MatchRow>([
+    ['confirmed', m({ placeId: 'confirmed', status: 'confirmed' })],
+    ['auto', m({ placeId: 'auto', status: 'auto' })],
+    ['review', m({ placeId: 'review', status: 'review' })],
+    ['rejected', m({ placeId: 'rejected', status: 'rejected' })],
+    // Points at a customer that no longer exists.
+    ['orphan', m({ placeId: 'orphan', status: 'confirmed', customerId: 999 })],
+  ])
+  const customerIds = new Set([7])
+
+  it('counts each state once and only once', () => {
+    const s = summarizePlaces(places, matches, customerIds)
+    expect(s.total).toBe(6)
+    expect(s.customer).toBe(1)   // only the live confirmed one
+    expect(s.suggested).toBe(2)  // auto + review
+    expect(s.rejected).toBe(1)
+    expect(s.belum).toBe(4)      // auto, review, bare, orphan
+    expect(s.prospects).toBe(3)  // rejected, bare, orphan
+  })
+
+  // The bug this refactor closes: before, `orphan` was counted in BOTH
+  // `customer` (tagFor ignored existence) and `prospects` (isProspect did not).
+  it('does not count a confirmed match to a deleted customer as a customer', () => {
+    const s = summarizePlaces(places, matches, customerIds)
+    expect(s.customer + s.suggested + s.rejected).toBeLessThanOrEqual(s.total)
+    expect(s.customer).toBe(1)
+  })
+})
