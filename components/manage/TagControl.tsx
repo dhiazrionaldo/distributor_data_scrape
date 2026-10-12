@@ -10,10 +10,17 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { setTag, searchCustomers } from '@/app/manage/actions'
 import type { MatchStatus } from '@/lib/zonasi/types'
+import { isSuggestion, type MarkerState } from '@/lib/zonasi/matchState'
 import { StatusDot } from './labels'
 
 export interface PlaceTag {
   status: MatchStatus
+  /**
+   * What the match means, from `markerStateOf` in the page that built this
+   * row. `status` alone is not enough: a `confirmed` match whose customer was
+   * deleted is a prospect, and only the state knows that.
+   */
+  state: MarkerState
   customerId: number | null
   customerName: string | null
 }
@@ -58,6 +65,11 @@ export function useTagAction(placeId: string) {
  * The status cell. A human decision shows as settled; the matcher's own guess
  * shows as a question, with the answer one click away — the map already
  * counts that guess as a customer, so a wrong one is worth catching here.
+ *
+ * Every branch is on `tag.state`, never `tag.status`, so this cell cannot
+ * disagree with the cards or the map. The captions are this screen's own
+ * wording rather than `STATE_LABEL`, which is written for the map's detail
+ * panel ("Customer (dikonfirmasi)" is too long for a table cell).
  */
 export function TagStatus({
   placeId, placeName, tag,
@@ -68,7 +80,7 @@ export function TagStatus({
 }) {
   const { apply, pending } = useTagAction(placeId)
 
-  if (tag?.status === 'confirmed') {
+  if (tag?.state === 'customer-confirmed') {
     return (
       <div className="min-w-0">
         <StatusDot color="var(--marker-customer)" label="Customer MKR" />
@@ -79,11 +91,11 @@ export function TagStatus({
     )
   }
 
-  if (tag?.status === 'rejected') {
+  if (tag?.state === 'prospect-rejected') {
     return <StatusDot color="var(--marker-prospect)" label="Bukan Customer" />
   }
 
-  if (tag && tag.customerId !== null && tag.customerName) {
+  if (tag && isSuggestion(tag.state) && tag.customerId !== null && tag.customerName) {
     const customer = { id: tag.customerId, name: tag.customerName }
     return (
       <div className="min-w-0">

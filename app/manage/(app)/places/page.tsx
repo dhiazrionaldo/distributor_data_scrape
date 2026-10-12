@@ -3,6 +3,7 @@ import { getDb } from '@/lib/zonasi/db/connection'
 import { listCustomers, listMatches, listPlaces } from '@/lib/zonasi/db/repository'
 import { readPlaceEdits } from '@/lib/zonasi/db/overlay'
 import { filterRows, paginate, PER_PAGE } from '@/lib/zonasi/manage/query'
+import { markerStateOf } from '@/lib/zonasi/matchState'
 import { filterPlaces, PLACE_TAGS, summarizePlaces } from '@/lib/zonasi/manage/summary'
 import { allProvinces } from '@/lib/zonasi/provinces'
 import { areaByCode } from '@/lib/zonasi/geo/areas'
@@ -151,6 +152,8 @@ export default async function PlacesPage({
             tag: match
               ? {
                   status: match.status,
+                  // The same rule the cards and the map use, asked once here.
+                  state: markerStateOf(match, (id) => customerIds.has(id)),
                   customerId: match.customerId,
                   customerName: match.customerId === null ? null : customerName.get(match.customerId) ?? null,
                 }
