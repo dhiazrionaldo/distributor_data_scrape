@@ -5,6 +5,7 @@ import { listCustomers } from '@/lib/zonasi/db/repository'
 import { readCustomerEdits } from '@/lib/zonasi/db/overlay'
 import { filterRows, paginate, PER_PAGE } from '@/lib/zonasi/manage/query'
 import { isManual } from '@/lib/zonasi/manage/records'
+import { originOf } from '@/lib/zonasi/origin'
 import {
   CUSTOMER_VIEWS, filterCustomers, locationOf, summarizeCustomers, type CustomerView,
 } from '@/lib/zonasi/manage/summary'
@@ -131,6 +132,7 @@ export default async function CustomersPage({
           city: c.city, provinceCode: c.provinceCode, postal: c.postal, phone: c.phone,
           lat: c.lat, lng: c.lng,
           manual: isManual(c.code),
+          origin: originOf(c.code),
           edited: edited.has(c.code),
           location: locationOf(c),
         }))}

@@ -17,6 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { removeCustomer, revertCustomer } from '@/app/manage/actions'
 import type { LocationState, CustomerView } from '@/lib/zonasi/manage/summary'
 import { cn } from '@/lib/utils'
+import { ORIGIN_LABEL, type Origin } from '@/lib/zonasi/origin'
 import { CustomerDialog, type CustomerFormValues } from './CustomerDialog'
 import {
   ConfirmDialog, EmptyState, FilterChips, OptionSelect, Pagination, SearchBox, type ActiveFilter,
@@ -27,6 +28,7 @@ import { useUrlParams } from './useUrlParams'
 export interface CustomerTableRow extends CustomerFormValues {
   location: LocationState
   edited: boolean
+  origin: Origin
 }
 
 const VIEW_LABEL: Record<Exclude<CustomerView, 'all'>, string> = {
@@ -153,6 +155,11 @@ export function CustomerTable({
                         <span className="font-mono">{row.code}</span>
                         {row.title && <span className="truncate">· {row.title}</span>}
                         {row.manual && <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">Manual</Badge>}
+                        {row.origin !== 'erp' && (
+                          <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                            {ORIGIN_LABEL[row.origin]}
+                          </Badge>
+                        )}
                         {row.edited && <Badge variant="outline" className="h-4 px-1.5 text-[10px]">Diedit</Badge>}
                       </div>
                     </TableCell>

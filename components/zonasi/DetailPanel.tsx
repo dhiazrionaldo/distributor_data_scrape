@@ -4,6 +4,8 @@ import { MapsLink } from './MapsLink'
 import type { Marker, AreaSummary } from '@/lib/zonasi/query/summarize'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import type { Area } from '@/lib/zonasi/types'
+import { ORIGIN_LABEL } from '@/lib/zonasi/origin'
+import { STATE_LABEL } from '@/lib/zonasi/matchState'
 
 const nf = new Intl.NumberFormat('id-ID')
 const rf = new Intl.NumberFormat('id-ID', {
@@ -83,6 +85,14 @@ function MarkerDetail({ marker }: { marker: Marker }) {
       >
         {isCustomer ? 'Customer MG' : 'Prospek'}
       </span>
+
+      <p className="text-[12px] text-muted-foreground">
+        {ORIGIN_LABEL[marker.origin]}
+        {marker.matchMetres !== null && (
+          <> · dicocokkan dengan hasil scraping, {Math.round(marker.matchMetres)} m</>
+        )}
+      </p>
+      <p className="text-[12px] text-muted-foreground">{STATE_LABEL[marker.state]}</p>
 
       {marker.needsReview && (
         <p className="mb-3 text-[11px]" style={{ color: 'var(--color-warning)' }}>
