@@ -45,6 +45,7 @@ export interface Filters {
   /** Origin toggles. Absent param means on, matching cust/pros. */
   erp: boolean
   visit: boolean
+  manual: boolean
   scrape: boolean
   kinds: PlaceKind[]
   province: string | null
@@ -63,6 +64,7 @@ export function useZonasiState() {
     prospect: params.get('pros') !== '0',
     erp: params.get('erp') !== '0',
     visit: params.get('visit') !== '0',
+    manual: params.get('manual') !== '0',
     scrape: params.get('scrape') !== '0',
     kinds: (params.get('kind')?.split(',').filter(Boolean) ?? []) as PlaceKind[],
     province: params.get('prov'),

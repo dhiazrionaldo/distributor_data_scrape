@@ -27,7 +27,7 @@ interface Props {
   reviewOpen: boolean
   /** A /manage session exists. Only changes where the button points. */
   canManage: boolean
-  onToggle: (key: 'cust' | 'pros' | 'erp' | 'visit' | 'scrape', on: boolean) => void
+  onToggle: (key: 'cust' | 'pros' | 'erp' | 'visit' | 'manual' | 'scrape', on: boolean) => void
   onArea: (code: string | null) => void
   onWhitespace: (on: boolean) => void
   onOpenReview: () => void
@@ -47,6 +47,7 @@ export function FilterRail({
   // a contradiction.
   const erp = data.markers.filter((m) => m.origin === 'erp').length
   const visit = data.markers.filter((m) => m.origin === 'visit').length
+  const manual = data.markers.filter((m) => m.origin === 'manual').length
   const scrape = data.markers.filter((m) => m.origin === 'scrape').length
 
   // Whitespace is counted at the level on screen, never the payload's
@@ -95,6 +96,13 @@ export function FilterRail({
           color="var(--color-marker-customer)"
           dot
           onClick={() => onToggle('visit', !filters.visit)}
+        />
+        <LegendRow
+          label={ORIGIN_LABEL.manual}
+          count={manual}
+          on={filters.manual}
+          color="var(--color-marker-customer)"
+          onClick={() => onToggle('manual', !filters.manual)}
         />
         <LegendRow
           label={ORIGIN_LABEL.scrape}
