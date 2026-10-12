@@ -60,6 +60,10 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
     return data.markers.filter((m) => {
       if (m.kind === 'customer' && !filters.customer) return false
       if (m.kind === 'prospect' && !filters.prospect) return false
+      if (m.origin === 'erp' && !filters.erp) return false
+      if (m.origin === 'visit' && !filters.visit) return false
+      if (m.origin === 'scrape' && !filters.scrape) return false
+      // 'manual' has no toggle while its count is zero; it is never hidden.
       if (q && !m.name.toLowerCase().includes(q)) return false
       return true
     })

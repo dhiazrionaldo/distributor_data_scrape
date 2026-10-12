@@ -42,6 +42,10 @@ export interface Selection {
 export interface Filters {
   customer: boolean
   prospect: boolean
+  /** Origin toggles. Absent param means on, matching cust/pros. */
+  erp: boolean
+  visit: boolean
+  scrape: boolean
   kinds: PlaceKind[]
   province: string | null
   query: string
@@ -57,6 +61,9 @@ export function useZonasiState() {
   const filters = useMemo<Filters>(() => ({
     customer: params.get('cust') !== '0',
     prospect: params.get('pros') !== '0',
+    erp: params.get('erp') !== '0',
+    visit: params.get('visit') !== '0',
+    scrape: params.get('scrape') !== '0',
     kinds: (params.get('kind')?.split(',').filter(Boolean) ?? []) as PlaceKind[],
     province: params.get('prov'),
     query: params.get('q') ?? '',

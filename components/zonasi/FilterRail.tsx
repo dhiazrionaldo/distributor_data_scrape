@@ -6,6 +6,7 @@ import type { Filters } from '@/lib/zonasi/client/useZones'
 import { binLabels } from '@/lib/zonasi/query/bins'
 import { childLevel } from '@/lib/zonasi/geo/areas'
 import type { AreaLevel } from '@/lib/zonasi/types'
+import { ORIGIN_LABEL } from '@/lib/zonasi/origin'
 import { SettingsIcon } from 'lucide-react'
 
 const nf = new Intl.NumberFormat('id-ID')
@@ -25,7 +26,7 @@ interface Props {
   reviewOpen: boolean
   /** A /manage session exists. Only changes where the button points. */
   canManage: boolean
-  onToggle: (key: 'cust' | 'pros', on: boolean) => void
+  onToggle: (key: 'cust' | 'pros' | 'erp' | 'visit' | 'scrape', on: boolean) => void
   onArea: (code: string | null) => void
   onWhitespace: (on: boolean) => void
   onOpenReview: () => void
@@ -39,6 +40,13 @@ export function FilterRail({
   // one category is switched off.
   const customers = data.markers.filter((m) => m.kind === 'customer').length
   const prospects = data.markers.filter((m) => m.kind === 'prospect').length
+  // Marker counts, not customer counts. A customer linked to several scraped
+  // places is drawn once per place, so ERP reads 124 against 121 ERP rows in
+  // `customers`. Saying "marker" in the heading is what stops that reading as
+  // a contradiction.
+  const erp = data.markers.filter((m) => m.origin === 'erp').length
+  const visit = data.markers.filter((m) => m.origin === 'visit').length
+  const scrape = data.markers.filter((m) => m.origin === 'scrape').length
 
   // Whitespace is counted at the level on screen, never the payload's
   // province figure — below the national view those differ.
@@ -70,6 +78,34 @@ export function FilterRail({
 
       <section>
         <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Asal data · marker
+        </h2>
+        <LegendRow
+          label={ORIGIN_LABEL.erp}
+          count={erp}
+          on={filters.erp}
+          color="var(--color-marker-customer)"
+          onClick={() => onToggle('erp', !filters.erp)}
+        />
+        <LegendRow
+          label={ORIGIN_LABEL.visit}
+          count={visit}
+          on={filters.visit}
+          color="var(--color-marker-customer)"
+          dot
+          onClick={() => onToggle('visit', !filters.visit)}
+        />
+        <LegendRow
+          label={ORIGIN_LABEL.scrape}
+          count={scrape}
+          on={filters.scrape}
+          color="var(--color-marker-prospect)"
+          onClick={() => onToggle('scrape', !filters.scrape)}
+        />
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           Warna wilayah
         </h2>
         <ul className="space-y-1">
@@ -78,7 +114,19 @@ export function FilterRail({
           <ZoneKey token="var(--color-zone-customer)" mix={16} label="Hanya Customer" />
           <ZoneKey token={null} mix={0} label="Belum ada data" />
         </ul>
-        
+      </section>
+
+      <section>
+        <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Arti marker
+        </h2>
+        <ul className="space-y-1">
+          <MarkerKey label="Dikonfirmasi orang" />
+          <MarkerKey label="Saran mesin" dash="1 2" />
+          <MarkerKey label="Minta dilihat" dash="3 2" />
+          <MarkerKey label="Kunjungan marketing" dot />
+          <MarkerKey label="Koordinat tebakan" thin />
+        </ul>
       </section>
 
       <button
@@ -202,13 +250,36 @@ function ZoneKey({
   )
 }
 
+/** One row of the marker key. The swatch is drawn with the same SVG attributes
+ *  ZonaMap uses, so the legend cannot drift from the map by styling alone. */
+function MarkerKey({
+  label, dash, dot = false, thin = false,
+}: { label: string; dash?: string; dot?: boolean; thin?: boolean }) {
+  return (
+    <li className="flex items-center gap-2 text-[12px]">
+      <svg aria-hidden width="24" height="16" viewBox="0 0 24 16" className="shrink-0">
+        <circle
+          cx="12" cy="8" r="5.5"
+          fill="var(--color-marker-customer)"
+          stroke="var(--color-marker-halo)"
+          strokeWidth={thin ? 1 : 2}
+          strokeDasharray={dash}
+        />
+        {dot && <circle cx="12" cy="8" r="1.75" fill="var(--color-marker-halo)" />}
+      </svg>
+      {label}
+    </li>
+  )
+}
+
 function LegendRow({
-  label, count, on, color, onClick,
+  label, count, on, color, dot = false, onClick,
 }: {
   label: string
   count: number
   on: boolean
   color: string
+  dot?: boolean
   onClick: () => void
 }) {
   return (
@@ -219,14 +290,22 @@ function LegendRow({
       className="flex w-full items-center gap-2 py-1 text-left"
     >
       <span
-        className="h-2.5 w-2.5 shrink-0 rounded-full"
+        className="relative flex h-2.5 w-2.5 shrink-0 items-center justify-center rounded-full"
         style={{
           background: color,
           // Halo ring in the page background colour, matching the marker spec.
           boxShadow: '0 0 0 2px var(--color-marker-halo)',
           opacity: on ? 1 : 0.35,
         }}
-      />
+      >
+        {dot && (
+          <span
+            aria-hidden
+            className="h-1 w-1 rounded-full"
+            style={{ background: 'var(--color-marker-halo)' }}
+          />
+        )}
+      </span>
       <span className={on ? 'text-sm font-medium' : 'text-sm text-muted-foreground'}>
         {label}
       </span>
