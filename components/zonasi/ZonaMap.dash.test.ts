@@ -16,8 +16,8 @@ describe('STATE_DASH', () => {
     expect(STATE_DASH['prospect-none']).toBeUndefined()
   })
 
-  // Record<MarkerState, …> already guarantees this at compile time; the
-  // runtime check catches a key being added without the type being updated.
+  // Record<MarkerState, …> already guarantees this at compile time, so this
+  // is a readable statement of the contract, not a second guard.
   it('covers every state and nothing else', () => {
     const states: MarkerState[] = [
       'customer-confirmed', 'customer-auto', 'customer-review',

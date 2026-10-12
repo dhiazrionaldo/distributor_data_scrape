@@ -66,10 +66,15 @@ export function ReviewQueue({
                 which reads misleadingly low on correct pairs: "GABINA GLASS"
                 against "Toko Kaca Gabina" at 28 m scores 0.25, and a reviewer
                 shown only the score would reject it. The visit import decides
-                its links by distance outright (linkStatusFor); the matcher
-                decides by the score, so there the distance is the second
-                opinion the score cannot give. Absent when the linked customer
-                has no coordinates — that is missing data, not a broken card. */}
+                its links by distance outright (linkStatusFor). The matcher
+                uses both: a co-located pair (within SAME_SITE_METRES) is
+                linked even when its name score is below the review threshold,
+                and is then sent to review on distance alone; a pair that is
+                not co-located is decided by the score alone. So here the
+                distance is either the reason the pair is in the queue or the
+                second opinion the score cannot give. Absent when the linked
+                customer has no coordinates — that is missing data, not a
+                broken card. */}
             {m.matchMetres !== null && (
               <div className="mb-3 text-[12px]">
                 <span className="font-medium">{Math.round(m.matchMetres)} m</span>

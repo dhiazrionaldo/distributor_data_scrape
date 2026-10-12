@@ -3,13 +3,15 @@
  * stored in a column.
  *
  * Deriving it means the value cannot drift out of step with reality, and it
- * needs no migration. The prefixes cannot collide: SAP codes are numeric, the
- * marketing-visit import uses `no_toko` verbatim (all `MT` + 6 digits), and
- * hand-created rows use `M-`.
+ * needs no migration. SAP codes are numeric and hand-created rows use `M-`,
+ * so those two cannot collide. The visit import has not run yet: it is
+ * expected to use `no_toko` verbatim (`MT` + 6 digits) but that is unverified
+ * until real rows exist, so `MT` is assumed distinct from `M-`, not known.
  *
- * No runtime imports, deliberately. `lib/zonasi/query/summarize.ts` is bundled
- * for the browser and must not reach anything that pulls in `node:sqlite`,
- * which is why `MANUAL_PREFIX` and `isManual` live here rather than in
+ * No runtime imports, deliberately. The client components that import from
+ * here (CustomerTable, DetailPanel, FilterRail) are bundled for the browser
+ * and must not reach anything that pulls in `node:sqlite`, which is why
+ * `MANUAL_PREFIX` and `isManual` live here rather than in
  * `lib/zonasi/manage/records.ts` with the rest of the manual-row logic.
  */
 export type Origin = 'erp' | 'visit' | 'manual' | 'scrape'

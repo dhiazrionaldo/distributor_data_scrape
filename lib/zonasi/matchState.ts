@@ -10,9 +10,10 @@
  * `status !== 'rejected'` — the same question only because `MatchStatus` has
  * exactly four members. A fifth would have split them silently.
  *
- * Type-only imports, deliberately: `lib/zonasi/query/summarize.ts` is bundled
- * for the browser and a value import from `db/repository` would drag
- * `node:sqlite` into the client chunk.
+ * Type-only imports, deliberately: the client components that import values
+ * from here (ZonaMap, DetailPanel, TagControl) are bundled for the browser, and
+ * a value import from `db/repository` would drag `node:sqlite` into the client
+ * chunk. (`lib/zonasi/query/summarize.ts` imports only this file's types.)
  */
 import type { MatchRow } from '@/lib/zonasi/db/repository'
 

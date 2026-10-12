@@ -319,9 +319,10 @@ describe('marker origin, state and distance', () => {
     // the match row has status 'review'. This guards against the bug where
     // needsReview checked only m?.status instead of the derived state.
     expect(marker?.needsReview).toBe(false)
-    // reviewCount must stay 1 (only review-linked counted), not 2.
-    // This is the sharpest test: if needsReview reverts to m?.status === 'review',
-    // reviewCount would incorrectly increment here.
+    // reviewCount must stay 1 (only review-linked counted), not 2. It derives
+    // from state === 'customer-review', not from needsReview, so reverting
+    // needsReview alone leaves it unchanged: the needsReview assertion above
+    // is the one that guards that revert, and this one guards the count.
     expect(payload.reviewCount).toBe(1)
   })
 })

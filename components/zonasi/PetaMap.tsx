@@ -6,8 +6,11 @@ import type { Marker } from '@/lib/zonasi/query/summarize'
 import type { Selection } from '@/lib/zonasi/client/useZones'
 
 /**
- * Street-level view. Uses the identical token set as the SVG view, so a
- * marker means the same thing in both modes.
+ * Street-level view. Currently disabled: MapModeToggle is commented out at
+ * ZonasiScreen.tsx, so nothing renders this. It has NOT been brought in
+ * line with the marker encoding ZonaMap uses: it still dashes on needsReview
+ * rather than STATE_DASH and draws no origin dot. It shares ZonaMap's colour
+ * tokens only; do not assume a marker here means what it means there.
  */
 export default function PetaMap({
   markers, selection, onSelect,

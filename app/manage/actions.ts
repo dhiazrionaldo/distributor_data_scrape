@@ -228,7 +228,7 @@ export async function setTag(form: FormData): Promise<void> {
     // Validated against real customer ids, not just "is a finite number":
     // Number(null) and Number('') both coerce to 0, and a stale or typo'd id
     // would otherwise write a match the map (customerById.get miss) and
-    // /manage/places (tagOf only looks at status) disagree about.
+    // /manage/places (which asks markerStateOf) disagree about.
     const customerId = resolveCustomerId(
       form.get('customerId'),
       listCustomers(db).map((c) => c.id),
