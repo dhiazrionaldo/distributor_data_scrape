@@ -122,7 +122,11 @@ export function FilterRail({
           Arti marker
         </h2>
         <ul className="space-y-1">
-          <MarkerKey label="Dikonfirmasi orang" />
+          {/* Not "Dikonfirmasi": a solid ring is also every customer with
+              coordinates and no scraped place, which zones.ts:97 gives
+              state 'prospect-none' though no one confirmed anything. The
+              caption has to be true of both. */}
+          <MarkerKey label="Customer tanpa saran terbuka" />
           <MarkerKey label="Saran mesin" dash={STATE_DASH['customer-auto']} />
           <MarkerKey label="Minta dilihat" dash={STATE_DASH['customer-review']} />
           <MarkerKey label="Kunjungan marketing" dot />
