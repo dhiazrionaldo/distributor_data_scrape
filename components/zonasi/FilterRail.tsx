@@ -6,6 +6,7 @@ import type { Filters } from '@/lib/zonasi/client/useZones'
 import { binLabels } from '@/lib/zonasi/query/bins'
 import { childLevel } from '@/lib/zonasi/geo/areas'
 import type { AreaLevel } from '@/lib/zonasi/types'
+import { STATE_DASH } from './ZonaMap'
 import { ORIGIN_LABEL } from '@/lib/zonasi/origin'
 import { SettingsIcon } from 'lucide-react'
 
@@ -122,8 +123,8 @@ export function FilterRail({
         </h2>
         <ul className="space-y-1">
           <MarkerKey label="Dikonfirmasi orang" />
-          <MarkerKey label="Saran mesin" dash="1 2" />
-          <MarkerKey label="Minta dilihat" dash="3 2" />
+          <MarkerKey label="Saran mesin" dash={STATE_DASH['customer-auto']} />
+          <MarkerKey label="Minta dilihat" dash={STATE_DASH['customer-review']} />
           <MarkerKey label="Kunjungan marketing" dot />
           <MarkerKey label="Koordinat tebakan" thin />
         </ul>
@@ -250,8 +251,11 @@ function ZoneKey({
   )
 }
 
-/** One row of the marker key. The swatch is drawn with the same SVG attributes
- *  ZonaMap uses, so the legend cannot drift from the map by styling alone. */
+/** One row of the marker key. The swatch mirrors ZonaMap's marker attributes.
+ *  Guarded: the dash patterns, which come from the exported STATE_DASH.
+ *  Repeated by hand, so they CAN drift if the map changes: the radius (5.5),
+ *  the stroke widths (2, or 1 for approximate), the halo stroke and fill
+ *  tokens, and the centre dot (r 1.75). */
 function MarkerKey({
   label, dash, dot = false, thin = false,
 }: { label: string; dash?: string; dot?: boolean; thin?: boolean }) {

@@ -63,7 +63,10 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
       if (m.origin === 'erp' && !filters.erp) return false
       if (m.origin === 'visit' && !filters.visit) return false
       if (m.origin === 'scrape' && !filters.scrape) return false
-      // 'manual' has no toggle while its count is zero; it is never hidden.
+      // 'manual' has no toggle while its count is zero, so the origin toggles
+      // never hide it (the kind toggles and name search still can). The three
+      // origin counts sum to the marker total only while no 'manual' markers
+      // exist; once any appear they no longer partition the set.
       if (q && !m.name.toLowerCase().includes(q)) return false
       return true
     })
