@@ -86,13 +86,19 @@ function MarkerDetail({ marker }: { marker: Marker }) {
         {isCustomer ? 'Customer MG' : 'Prospek'}
       </span>
 
-      <p className="text-[12px] text-muted-foreground">
-        {ORIGIN_LABEL[marker.origin]}
-        {marker.matchMetres !== null && (
-          <> · dicocokkan dengan hasil scraping, {Math.round(marker.matchMetres)} m</>
+      <div className="mb-3">
+        <p className="text-[12px] text-muted-foreground">
+          {ORIGIN_LABEL[marker.origin]}
+          {/* `!== null`, not truthiness: 0 m is a real distance for a co-located place and customer, and a truthy test would hide exactly the closest, most certain matches. */}
+          {marker.matchMetres !== null && (
+            <> · dicocokkan dengan hasil scraping, {Math.round(marker.matchMetres)} m</>
+          )}
+        </p>
+        {/* The match state describes a place-to-customer match, so a customer with no scraped place has no match to report. */}
+        {marker.placeId !== null && (
+          <p className="text-[12px] text-muted-foreground">{STATE_LABEL[marker.state]}</p>
         )}
-      </p>
-      <p className="text-[12px] text-muted-foreground">{STATE_LABEL[marker.state]}</p>
+      </div>
 
       {marker.needsReview && (
         <p className="mb-3 text-[11px]" style={{ color: 'var(--color-warning)' }}>

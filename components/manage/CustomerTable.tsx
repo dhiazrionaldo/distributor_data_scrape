@@ -155,7 +155,8 @@ export function CustomerTable({
                         <span className="font-mono">{row.code}</span>
                         {row.title && <span className="truncate">· {row.title}</span>}
                         {row.manual && <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">Manual</Badge>}
-                        {row.origin !== 'erp' && (
+                        {/* `erp` is the default for an unprefixed code, so badging every row is noise; a manual row is already labelled by the badge beside it. */}
+                        {row.origin !== 'erp' && row.origin !== 'manual' && (
                           <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
                             {ORIGIN_LABEL[row.origin]}
                           </Badge>
