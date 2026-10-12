@@ -7,7 +7,7 @@ export function MapModeToggle({
 }: { mode: MapMode; onChange: (m: MapMode) => void }) {
   return (
     <div className="absolute bottom-3 left-3 z-[500] flex h-8 items-center rounded-md border border-border bg-card p-0.5 shadow-sm">
-      {(['zona', 'peta'] as const).map((m) => (
+      {(['zona','peta'] as const).map((m) => (
         <button
           key={m}
           type="button"

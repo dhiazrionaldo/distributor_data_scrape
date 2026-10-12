@@ -67,7 +67,7 @@ describe('dry run', () => {
 
 describe('real run', () => {
   it('writes places and records the run', async () => {
-    stubPlaces(['Toko Keramik Sejahtera'])
+    stubPlaces(['Toko Kaca Sejahtera'])
     const r = await runScrape(db, {
       dryRun: false, provinceCodes: [JKT], pagesPerQuery: 1, apiKey: 'k',
     })
@@ -76,14 +76,30 @@ describe('real run', () => {
     expect(latestRun(db)!.status).toBe('ok')
   })
 
+  it('never stores a place that is not a glass buyer', async () => {
+    stubPlaces([
+      'Toko Kaca Sejahtera',
+      'Toko Keramik Sejahtera',
+      'Optik Melawai',
+      'PT Asahimas Flat Glass Tbk (Head Office)',
+    ])
+    const r = await runScrape(db, {
+      dryRun: false, provinceCodes: [JKT], pagesPerQuery: 1, apiKey: 'k',
+    })
+    expect(listPlaces(db).map((p) => p.name)).toEqual(['Toko Kaca Sejahtera'])
+    // Counts what was kept, so the scan summary never promises places the map
+    // will not show.
+    expect(r.placesFound).toBe(r.queries)
+  })
+
   it('matches a scraped place to an existing customer', async () => {
     upsertCustomers(db, [{
-      code: 'C1', title: 'PT', name: 'CATURKARDA DEPO BANGUNAN',
-      nameNorm: normalizeCompanyName('PT CATURKARDA DEPO BANGUNAN'),
+      code: 'C1', title: 'PT', name: 'CAHAYA KACA SENTOSA',
+      nameNorm: normalizeCompanyName('PT CAHAYA KACA SENTOSA'),
       addr1: null, addr2: null, addr3: null,
       city: 'JAKARTA', provinceCode: JKT, postal: null, phone: null,
     }])
-    stubPlaces(['PT Caturkarda Depo Bangunan'])
+    stubPlaces(['PT Cahaya Kaca Sentosa'])
 
     const r = await runScrape(db, {
       dryRun: false, provinceCodes: [JKT], pagesPerQuery: 1, apiKey: 'k',
@@ -93,7 +109,7 @@ describe('real run', () => {
   })
 
   it('stops at maxRequests and reports partial', async () => {
-    stubPlaces(['Keramik A'])
+    stubPlaces(['Kaca A'])
     const r = await runScrape(db, {
       dryRun: false, provinceCodes: [JKT, JABAR], pagesPerQuery: 1,
       maxRequests: 2, apiKey: 'k',
@@ -104,11 +120,11 @@ describe('real run', () => {
 
   it('does not overwrite a decided match', async () => {
     upsertCustomers(db, [{
-      code: 'C1', title: null, name: 'KERAMIK JAYA', nameNorm: 'KERAMIK JAYA',
+      code: 'C1', title: null, name: 'KACA JAYA', nameNorm: 'KACA JAYA',
       addr1: null, addr2: null, addr3: null,
       city: 'JAKARTA', provinceCode: JKT, postal: null, phone: null,
     }])
-    stubPlaces(['Keramik Jaya'])
+    stubPlaces(['Kaca Jaya'])
     await runScrape(db, {
       dryRun: false, provinceCodes: [JKT], pagesPerQuery: 1, apiKey: 'k',
     })
@@ -139,7 +155,7 @@ describe('real run', () => {
       retryDelayMs: 0,
     })
     // A crashed run must not wedge the system into permanent 409s.
-    stubPlaces(['Keramik B'])
+    stubPlaces(['Kaca B'])
     const second = await runScrape(db, {
       dryRun: false, provinceCodes: [JKT], pagesPerQuery: 1, apiKey: 'k',
     })

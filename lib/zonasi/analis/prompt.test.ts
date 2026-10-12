@@ -17,7 +17,7 @@ describe('SYSTEM_PROMPT', () => {
 
   it('defines the glossary the whole product depends on', () => {
     expect(SYSTEM_PROMPT).toContain('prospek')
-    expect(SYSTEM_PROMPT).toContain('pelanggan')
+    expect(SYSTEM_PROMPT).toContain('Customer')
     expect(SYSTEM_PROMPT).toContain('belum digarap')
   })
 
@@ -32,6 +32,32 @@ describe('SYSTEM_PROMPT', () => {
 
   it('requires Indonesian output', () => {
     expect(SYSTEM_PROMPT).toMatch(/bahasa indonesia/i)
+  })
+})
+
+describe('SYSTEM_PROMPT — the business it serves', () => {
+  // The map was briefly retargeted to ceramics and the prompt was left behind
+  // when it came back to glass. Nothing caught it, because nothing checked.
+  it('speaks for MGF and flat glass', () => {
+    expect(SYSTEM_PROMPT).toContain('Mulia Glass Float (MGF)')
+    expect(SYSTEM_PROMPT).toMatch(/kaca lembaran/i)
+  })
+
+  it('carries no trace of the ceramics product', () => {
+    expect(SYSTEM_PROMPT).not.toMatch(/keramik|granit|ceramic|tile|MKR/i)
+  })
+
+  it('defines all three kinds of buyer the map labels', () => {
+    // placeKind in the tools is distributor | processor | retail; the model has
+    // to know what each one means to use the filter sensibly.
+    expect(SYSTEM_PROMPT).toMatch(/\*\*distributor\*\*/)
+    expect(SYSTEM_PROMPT).toMatch(/\*\*prosesor\*\*/)
+    expect(SYSTEM_PROMPT).toMatch(/\*\*toko kaca\*\*/)
+  })
+
+  it('names float producers as competitors, and brand stockists as prospects', () => {
+    expect(SYSTEM_PROMPT).toMatch(/pabrik kaca float/i)
+    expect(SYSTEM_PROMPT).toMatch(/asahimas/i)
   })
 })
 

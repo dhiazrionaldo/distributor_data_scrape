@@ -1,9 +1,8 @@
 'use client'
-
+import Logo from '@/public/Logo.png'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
-import Link from 'next/link'
 import { useZones, useZonasiState } from '@/lib/zonasi/client/useZones'
 import { readDrill, type Crumb } from '@/lib/zonasi/client/useDrillDown'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
@@ -21,7 +20,10 @@ import { ScanControl } from './ScanControl'
 import { ZoneSummaryCard } from './ZoneSummaryCard'
 import { MapModeToggle, type MapMode } from './MapModeToggle'
 import { AnalisChat } from './AnalisChat'
+import { AreaListCard } from './AreaListCard'
+import { ArrowLeft, List, X } from 'lucide-react'
 import type { AnalisView } from '@/lib/zonasi/analis/contract'
+import Image from 'next/image'
 
 // Leaflet touches `window` at import time, so it must not render on the
 // server. Loading it lazily also keeps the tile library out of the Zona view.
@@ -117,10 +119,17 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
     [data],
   )
 
+  // The area whose list the user closed. Stored as a code rather than a flag,
+  // so opening any other area brings the list back without an effect to reset it.
+  const [closedListFor, setClosedListFor] = useState<string | null>(null)
+  const listArea = drill.areaCode ? areaByCode(drill.areaCode) : null
+  const listOpen = listArea !== null && closedListFor !== listArea.code
+
   const pane = detailPaneState({
     reviewOpen,
     marker: selectedMarker,
     area: selectedArea,
+    listOpen,
   })
 
   const analisView: AnalisView = {
@@ -174,14 +183,16 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
     if (area) onNavigate({ kind: 'area', area })
   }, [onNavigate])
 
-  // Escape climbs one level at a time: review panel, then marker, then one
-  // step up the drill-down.
+  // Escape climbs one level at a time: review panel, then marker (or anything
+  // opened over the area list, which returns to the list), then one step up
+  // the drill-down.
+  const backToList = pane.backToList
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.key !== 'Escape') return
       if (reviewOpen) {
         setReviewOpen(false)
-      } else if (selection?.kind === 'marker') {
+      } else if (selection?.kind === 'marker' || backToList) {
         patch({ sel: null })
       } else if (drill.trail.length > 0) {
         onNavigate(drill.trail[drill.trail.length - 2] ?? null)
@@ -191,7 +202,7 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selection, patch, reviewOpen, drill, onNavigate])
+  }, [selection, patch, reviewOpen, drill, onNavigate, backToList])
 
   if (error) {
     return (
@@ -215,7 +226,15 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
   return (
     <div className="grid h-dvh grid-rows-[56px_minmax(0,1fr)] overflow-hidden">
       <header className="flex items-center gap-4 border-b border-border px-4">
-        <h1 className="text-xl font-semibold tracking-tight">Peta Zonasi</h1>
+        {/* Logo Here */}
+        <Image 
+          src={Logo} 
+          alt="Mulia Glass Logo" 
+          width={mode === 'zona' ? 210 : 100}
+          height={32}
+          className="ml-2" 
+        />
+        {/* <h1 className="text-xl font-semibold tracking-tight">Mulia Glass Zone</h1> */}
 
         <input
           type="search"
@@ -229,7 +248,7 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
         <div className="ml-auto flex items-center gap-3">
           <span className="font-mono text-[11px] text-muted-foreground">
             {loading
-              ? 'memuat…'
+              ? 'loading…'
               : `${nf.format(data.markers.length)} lokasi · ${relativeTime(
                   data.lastRun?.finishedAt ?? null,
                 )}`}
@@ -243,14 +262,6 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
           >
             Refresh
           </button>
-          {canManage && (
-            <Link
-              href="/manage/customers"
-              className="h-9 rounded-md border border-border px-3 text-sm leading-9 hover:bg-muted"
-            >
-              Kelola data
-            </Link>
-          )}
         </div>
       </header>
 
@@ -267,6 +278,7 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
             level={drill.level}
             filters={filters}
             reviewOpen={reviewOpen}
+            canManage={canManage}
             onToggle={(key, on) => patch({ [key]: on ? null : '0' })}
             onArea={(code) => {
               const area = code ? areaByCode(code) : null
@@ -316,52 +328,99 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
                 }}
               />
             )}
-            <MapModeToggle mode={mode} onChange={setMode} />
+            {/* <MapModeToggle mode={mode} onChange={setMode} /> */}
+
+            {/* The way back to a closed list: the breadcrumb's row, opposite
+                end, and the breadcrumb's own chrome so the two read as a pair. */}
+            {listArea && !listOpen && !pane.open && (
+              <button
+                type="button"
+                onClick={() => setClosedListFor(null)}
+                className="absolute right-3 top-3 z-10 flex items-center gap-1.5 rounded-md border border-border bg-card/90 px-2 py-1 text-[12px] font-medium backdrop-blur hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <span className="flex h-6 items-center gap-1.5 px-1">
+                  <List aria-hidden className="h-3.5 w-3.5" />
+                  Daftar
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {nf.format(scopedMarkers.length)}
+                  </span>
+                </span>
+              </button>
+            )}
           </div>
         </main>
 
         {/* Mounted only when it has something to show, at every width — an
-            empty pane would cover the map to say nothing. */}
+            empty pane would cover the map to say nothing. A floating card,
+            inset from the edges, so the map still reads as the page. */}
         {pane.open && (
           <aside
             className={
-              'detail-pane absolute inset-y-0 right-0 z-20 flex min-h-0 flex-col ' +
-              'w-[min(340px,80vw)] border-l border-border bg-card shadow-lg'
+              'detail-pane absolute bottom-3 right-3 top-3 z-20 flex min-h-0 flex-col overflow-hidden ' +
+              'w-[min(340px,calc(80vw-12px))] rounded-lg border border-border bg-card shadow-lg'
             }
           >
-            <div className="flex justify-end px-2 pt-2">
-              <button
-                type="button"
-                onClick={closePane}
-                aria-label="Tutup panel"
-                className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              >
-                <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                  <path
-                    d="M4 4l8 8M12 4l-8 8"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-            </div>
-
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
-              {pane.content === 'review' ? (
-                <ReviewQueue items={reviewItems} onDecided={() => void refresh()} />
-              ) : (
-                <DetailPanel
-                  marker={selectedMarker}
-                  area={selectedArea}
-                  areaMarkers={areaMarkers}
-                  onSelectMarker={(id) => patch({ sel: `marker:${id}` })}
-                  onDrill={(area) =>
-                    onNavigate(area ? { kind: 'area', area } : null)
-                  }
+            {/* Stays mounted under the details so Back lands on the same tab.
+                Keyed by area: a different area starts on Prospek, at the top. */}
+            {listArea && listOpen && (
+              <div className="min-h-0 flex-1" hidden={pane.content !== 'list'}>
+                <AreaListCard
+                  key={listArea.code}
+                  area={listArea}
+                  childLevel={drill.level}
+                  markers={scopedMarkers}
+                  active={pane.content === 'list'}
+                  hiddenByFilter={{ prospect: !filters.prospect, customer: !filters.customer }}
+                  onSelect={(id) => {
+                    setReviewOpen(false)
+                    patch({ sel: `marker:${id}` })
+                  }}
+                  onClose={() => setClosedListFor(listArea.code)}
                 />
-              )}
-            </div>
+              </div>
+            )}
+
+            {pane.content !== 'list' && (
+              <>
+                <div className="flex items-center px-2 pt-2">
+                  {pane.backToList ? (
+                    <button
+                      type="button"
+                      onClick={() => patch({ sel: null })}
+                      className="flex h-9 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <ArrowLeft aria-hidden className="h-4 w-4" />
+                      Kembali ke daftar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={closePane}
+                      aria-label="Tutup panel"
+                      className="ml-auto flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                    >
+                      <X aria-hidden className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+
+                <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+                  {pane.content === 'review' ? (
+                    <ReviewQueue items={reviewItems} onDecided={() => void refresh()} />
+                  ) : (
+                    <DetailPanel
+                      marker={selectedMarker}
+                      area={selectedArea}
+                      areaMarkers={areaMarkers}
+                      onSelectMarker={(id) => patch({ sel: `marker:${id}` })}
+                      onDrill={(area) =>
+                        onNavigate(area ? { kind: 'area', area } : null)
+                      }
+                    />
+                  )}
+                </div>
+              </>
+            )}
           </aside>
         )}
       </div>

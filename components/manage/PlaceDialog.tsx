@@ -1,6 +1,8 @@
 'use client'
 
 import { useActionState, useEffect } from 'react'
+import { AlertCircle, Loader2 } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from '@/components/ui/dialog'
@@ -13,6 +15,8 @@ import {
 import { savePlace } from '@/app/manage/actions'
 import type { FormState } from '@/app/manage/types'
 import type { PlaceKind } from '@/lib/zonasi/types'
+import { CoordinateFields } from './CoordinateFields'
+import { KIND_LABEL } from './labels'
 
 export interface PlaceFormValues {
   placeId: string
@@ -25,11 +29,7 @@ export interface PlaceFormValues {
   lng: number
 }
 
-const KIND_OPTIONS: { value: PlaceKind; label: string }[] = [
-  { value: 'distributor', label: 'Distributor' },
-  { value: 'retail', label: 'Toko' },
-  { value: 'unknown', label: 'Tidak diketahui' },
-]
+const KINDS: PlaceKind[] = ['distributor', 'processor', 'retail', 'unknown']
 
 const initial: FormState = { error: null, ok: false }
 
@@ -48,26 +48,51 @@ export function PlaceDialog({
   const [state, formAction, pending] = useActionState(savePlace, initial)
 
   useEffect(() => {
-    if (state.ok) onOpenChange(false)
+    if (!state.ok) return
+    toast.success('Data disimpan')
+    onOpenChange(false)
   }, [state.ok, onOpenChange])
+
+  const provinceName = new Map(provinces.map((p) => [p.code, p.name]))
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Ubah prospek</DialogTitle>
+          <DialogTitle>Edit lokasi</DialogTitle>
           <DialogDescription>
-            Perubahan disimpan sebagai koreksi manual dan tidak akan hilang saat pemindaian berikutnya berjalan.
+            Sumber: Google Maps
           </DialogDescription>
         </DialogHeader>
 
-        <form id="place-form" action={formAction} className="space-y-4">
+        <form id="place-form" action={formAction} className="space-y-5">
           <input type="hidden" name="placeId" defaultValue={place.placeId} />
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <section className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="name">Nama *</Label>
-              <Input id="name" name="name" defaultValue={place.name} required />
+              <Label htmlFor="name">Nama usaha<span className="text-destructive"> *</span></Label>
+              <Input id="name" name="name" defaultValue={place.name} required autoFocus />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="kind">Jenis usaha</Label>
+              <Select name="kind" defaultValue={place.kind}>
+                <SelectTrigger id="kind" className="w-full">
+                  <SelectValue>
+                    {(v: PlaceKind | null) => (v ? KIND_LABEL[v] : 'Pilih jenis')}
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {KINDS.map((k) => (
+                    <SelectItem key={k} value={k}>{KIND_LABEL[k]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="city">Kota / kabupaten</Label>
+              <Input id="city" name="city" defaultValue={place.city ?? ''} />
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
@@ -75,30 +100,13 @@ export function PlaceDialog({
               <Input id="address" name="address" defaultValue={place.address ?? ''} />
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="city">Kota</Label>
-              <Input id="city" name="city" defaultValue={place.city ?? ''} />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="kind">Jenis</Label>
-              <Select name="kind" defaultValue={place.kind}>
-                <SelectTrigger id="kind" className="w-full">
-                  <SelectValue placeholder="Pilih jenis" />
-                </SelectTrigger>
-                <SelectContent>
-                  {KIND_OPTIONS.map((k) => (
-                    <SelectItem key={k.value} value={k.value}>{k.label}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="provinceCode">Provinsi *</Label>
-              <Select name="provinceCode" defaultValue={place.provinceCode || undefined}>
+              <Label htmlFor="provinceCode">Provinsi<span className="text-destructive"> *</span></Label>
+              <Select name="provinceCode" defaultValue={place.provinceCode || undefined} required>
                 <SelectTrigger id="provinceCode" className="w-full">
-                  <SelectValue placeholder="Pilih provinsi" />
+                  <SelectValue placeholder="Pilih provinsi">
+                    {(v: string | null) => (v ? provinceName.get(v) ?? v : 'Pilih provinsi')}
+                  </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {provinces.map((p) => (
@@ -107,44 +115,18 @@ export function PlaceDialog({
                 </SelectContent>
               </Select>
             </div>
-          </div>
+          </section>
 
-          {/*
-            Unlike a customer, a prospect exists only to be plotted, so lat/lng
-            are required here rather than optional: a prospect with no
-            location cannot appear on the map at all.
-          */}
-          <div
-            className="rounded-lg border p-3"
-            style={{ borderColor: 'var(--color-warning)', background: 'color-mix(in oklch, var(--color-warning) 8%, transparent)' }}
-          >
-            <p className="mb-2 text-[12px] font-medium" style={{ color: 'var(--color-warning)' }}>
-              Koordinat peta — wajib diisi agar prospek muncul di peta.
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="lat">Lat *</Label>
-                <Input
-                  id="lat" name="lat" type="number" step="any" inputMode="decimal"
-                  defaultValue={place.lat}
-                  placeholder="-6.20000"
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="lng">Lng *</Label>
-                <Input
-                  id="lng" name="lng" type="number" step="any" inputMode="decimal"
-                  defaultValue={place.lng}
-                  placeholder="106.81600"
-                  required
-                />
-              </div>
-            </div>
-          </div>
+          <CoordinateFields
+            lat={place.lat}
+            lng={place.lng}
+            required
+            hint=""
+          />
 
           {state.error && (
-            <p className="text-[13px]" style={{ color: 'var(--color-error)' }} role="alert">
+            <p role="alert" className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden />
               {state.error}
             </p>
           )}
@@ -155,7 +137,8 @@ export function PlaceDialog({
             Batal
           </Button>
           <Button type="submit" form="place-form" disabled={pending}>
-            {pending ? 'Menyimpan…' : 'Simpan'}
+            {pending && <Loader2 className="animate-spin" />}
+            Simpan
           </Button>
         </DialogFooter>
       </DialogContent>

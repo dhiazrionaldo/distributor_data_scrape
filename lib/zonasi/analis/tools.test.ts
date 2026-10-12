@@ -8,12 +8,12 @@ const ctx = {
   payload: makePayload({
     markers: [
       makeMarker({
-        id: 'p:1', name: 'Toko Keramik Bekasi', provinceCode: 'jawa-barat',
+        id: 'p:1', name: 'Toko Kaca Bekasi', provinceCode: 'jawa-barat',
         kabCode: '32.16', kind: 'prospect', placeKind: 'retail',
         ratingCount: 40,
       }),
       makeMarker({
-        id: 'p:2', name: 'CV Sinar Keramik', provinceCode: 'jawa-barat',
+        id: 'p:2', name: 'CV Sinar Kaca', provinceCode: 'jawa-barat',
         kabCode: '32.16', kind: 'prospect', placeKind: 'distributor',
         ratingCount: 90,
       }),
@@ -41,6 +41,13 @@ describe('TOOL_DEFS', () => {
       'data_overview', 'get_area', 'list_areas', 'list_companies',
       'search_companies',
     ])
+  })
+
+  it('describes the glass business, not ceramics', () => {
+    // The model reads these descriptions as instructions, same as the prompt.
+    const text = JSON.stringify(TOOL_DEFS)
+    expect(text).not.toMatch(/MKR|keramik|ceramic|toko bangunan/i)
+    expect(text).toContain('MGF')
   })
 })
 
@@ -90,7 +97,7 @@ describe('list_companies', () => {
   it('returns companies in the area, prospects first then by rating count', () => {
     const out = parse('list_companies', { areaCode: '32.16' })
     expect(out.companies.map((c: { name: string }) => c.name)).toEqual([
-      'CV Sinar Keramik', 'Toko Keramik Bekasi', 'PT Pelanggan Lama',
+      'CV Sinar Kaca', 'Toko Kaca Bekasi', 'PT Pelanggan Lama',
     ])
   })
 
@@ -108,7 +115,7 @@ describe('list_companies', () => {
   it('filters by placeKind', () => {
     const out = parse('list_companies', { areaCode: '32.16', placeKind: 'retail' })
     expect(out.companies).toHaveLength(1)
-    expect(out.companies[0].name).toBe('Toko Keramik Bekasi')
+    expect(out.companies[0].name).toBe('Toko Kaca Bekasi')
   })
 
   it('caps the limit at 100', () => {
@@ -129,9 +136,9 @@ describe('list_companies', () => {
 
 describe('search_companies', () => {
   it('matches on name, case-insensitively, across every area', () => {
-    const out = parse('search_companies', { query: 'keramik' })
+    const out = parse('search_companies', { query: 'kaca' })
     expect(out.companies.map((c: { name: string }) => c.name).sort()).toEqual([
-      'CV Sinar Keramik', 'Toko Keramik Bekasi',
+      'CV Sinar Kaca', 'Toko Kaca Bekasi',
     ])
   })
 
@@ -195,7 +202,7 @@ describe('runTool', () => {
     const inputs: Record<string, unknown> = {
       list_areas: { level: 'province' },
       list_companies: { areaCode: '32.16' },
-      search_companies: { query: 'keramik' },
+      search_companies: { query: 'kaca' },
       get_area: { code: '32.16' },
       data_overview: {},
     }

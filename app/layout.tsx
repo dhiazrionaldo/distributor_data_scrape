@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Peta Zonasi — Distributor & Toko Keramik",
   description:
-    "Peta sebaran distributor dan toko keramik lantai di Indonesia, dengan pelanggan MKR yang sudah terpetakan.",
+    "Peta sebaran distributor dan toko keramik lantai di Indonesia, dengan Customer MKR yang sudah terpetakan.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

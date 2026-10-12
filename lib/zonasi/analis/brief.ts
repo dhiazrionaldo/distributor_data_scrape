@@ -37,15 +37,15 @@ export function buildBrief(payload: ZonesPayload): string {
   )
 
   return [
-    '# Ringkasan Data Nasional (Peta Zonasi MKR)',
+    '# Ringkasan Data Nasional (Peta Zonasi MGF)',
     '',
     `Terakhir dipindai: ${scraped ?? 'belum pernah dipindai'}`,
-    `Total: ${customers} pelanggan MKR, ${prospects} prospek.`,
-    `Provinsi belum digarap (ada prospek, nol pelanggan): ${whitespace.length}`,
+    `Total: ${customers} Customer MGF, ${prospects} prospek.`,
+    `Provinsi belum digarap (ada prospek, nol Customer): ${whitespace.length}`,
     `Antrian review pencocokan: ${payload.reviewCount}`,
     '',
     '## Provinsi, urut prospek terbanyak',
-    'kode | nama | pelanggan | prospek | status',
+    'kode | nama | Customer | prospek | status',
     ...rows,
   ].join('\n')
 }

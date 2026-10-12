@@ -6,6 +6,7 @@ import {
 import { locate } from '@/lib/zonasi/geo/locate'
 import { buildQueryPlan, estimateCost, allProvinceCodes } from './queryPlan'
 import { searchText } from './placesClient'
+import { glassRelevance } from './relevance'
 import { findMatch } from '@/lib/zonasi/match/link'
 import type { ProvinceCode } from '@/lib/zonasi/types'
 
@@ -97,7 +98,7 @@ export async function runScrape(
         break
       }
 
-      const { places, requests } = await searchText(
+      const { places: found, requests } = await searchText(
         `${q.term} di ${q.provinceName}, Indonesia`,
         {
           apiKey,
@@ -108,6 +109,12 @@ export async function runScrape(
         },
       )
       requestsUsed += requests
+
+      // Google answers a glass query with opticians, tile shops and our own
+      // plants. Dropped before storage, so they never reach the map or the
+      // matcher. 'review' is kept: a doubtful place costs a phone call, a
+      // dropped one is invisible.
+      const places = found.filter((p) => glassRelevance(p.name, p.rawTypes).verdict !== 'drop')
 
       if (places.length) {
         upsertPlaces(db, places)

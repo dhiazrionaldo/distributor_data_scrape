@@ -1,62 +1,172 @@
+import { CircleHelp, Crosshair, Sparkles, Store, UserCheck, UserX } from 'lucide-react'
 import { getDb } from '@/lib/zonasi/db/connection'
-import { listPlaces, listMatches } from '@/lib/zonasi/db/repository'
+import { listCustomers, listMatches, listPlaces } from '@/lib/zonasi/db/repository'
 import { readPlaceEdits } from '@/lib/zonasi/db/overlay'
 import { filterRows, paginate, PER_PAGE } from '@/lib/zonasi/manage/query'
+import { filterPlaces, PLACE_TAGS, summarizePlaces } from '@/lib/zonasi/manage/summary'
 import { allProvinces } from '@/lib/zonasi/provinces'
+import { areaByCode } from '@/lib/zonasi/geo/areas'
 import { PlaceTable } from '@/components/manage/PlaceTable'
+import { PageHeader } from '@/components/manage/PageHeader'
+import { StatCard } from '@/components/manage/StatCard'
 import type { PlaceKind } from '@/lib/zonasi/types'
 
 export const dynamic = 'force-dynamic'
 
-const PLACE_KINDS: PlaceKind[] = ['distributor', 'retail', 'unknown']
+const PLACE_KINDS: PlaceKind[] = ['distributor', 'processor', 'retail', 'unknown']
+const nf = new Intl.NumberFormat('id-ID')
+
+type Params = { q?: string; prov?: string; kind?: string; tag?: string; page?: string }
 
 export default async function PlacesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; prov?: string; kind?: string; page?: string }>
+  searchParams: Promise<Params>
 }) {
   const sp = await searchParams
   const db = getDb()
   const edits = readPlaceEdits(db)
-
-  // Task 9 wires this into an interactive TagControl; for now it only feeds
-  // a read-only indicator, but the lookup is keyed exactly as that control
-  // will need it.
   const matchByPlace = new Map(listMatches(db).map((m) => [m.placeId, m]))
+  const customers = listCustomers(db)
+  const customerName = new Map(customers.map((c) => [c.id, c.name]))
+  const customerIds = new Set(customers.map((c) => c.id))
 
-  const all = listPlaces(db)
-  const filtered = filterRows(all, { q: sp.q ?? '', prov: sp.prov ?? null })
-  const byKind = sp.kind && (PLACE_KINDS as string[]).includes(sp.kind)
-    ? filtered.filter((p) => p.kind === sp.kind)
-    : filtered
-  const page = paginate(byKind, Number(sp.page ?? 1), PER_PAGE)
+  const provinces = allProvinces().map((p) => ({ code: p.code, name: p.name }))
+  const provinceName = new Map(provinces.map((p) => [p.code, p.name]))
+
+  const q = sp.q ?? ''
+  const prov = sp.prov ?? ''
+  const kind = sp.kind && (PLACE_KINDS as string[]).includes(sp.kind) ? sp.kind : ''
+  const tag = sp.tag && (PLACE_TAGS as readonly string[]).includes(sp.tag) ? sp.tag : ''
+
+  // Cards follow search, province and type; the tag is what a card click adds.
+  const scoped = filterRows(listPlaces(db), { q, prov: prov || null })
+    .filter((p) => !kind || p.kind === kind)
+  const s = summarizePlaces(scoped, matchByPlace, customerIds)
+  const page = paginate(filterPlaces(scoped, tag, matchByPlace, customerIds), Number(sp.page ?? 1), PER_PAGE)
+
+  const href = (next: string) => {
+    const params = new URLSearchParams()
+    if (q) params.set('q', q)
+    if (prov) params.set('prov', prov)
+    if (kind) params.set('kind', kind)
+    if (next && next !== tag) params.set('tag', next)
+    const qs = params.toString()
+    return qs ? `/manage/places?${qs}` : '/manage/places'
+  }
+
+  const pct = (n: number) => (s.total ? Math.round((n / s.total) * 100) : 0)
+  const scope = [
+    prov && (provinceName.get(prov) ?? prov),
+    kind && { distributor: 'distributor', processor: 'prosesor', retail: 'toko', unknown: 'lainnya' }[kind],
+    q && `“${q}”`,
+  ].filter(Boolean)
 
   return (
-    <PlaceTable
-      rows={page.rows.map((p) => {
-        const match = matchByPlace.get(p.placeId) ?? null
-        return {
-          placeId: p.placeId,
-          name: p.name,
-          address: p.address,
-          city: p.city,
-          provinceCode: p.provinceCode,
-          kind: p.kind,
-          rating: p.rating,
-          ratingCount: p.ratingCount,
-          lat: p.lat,
-          lng: p.lng,
-          edited: edits.has(p.placeId),
-          tag: match ? { status: match.status, customerId: match.customerId } : null,
-        }
-      })}
-      provinces={allProvinces().map((pr) => ({ code: pr.code, name: pr.name }))}
-      total={page.total}
-      pageNum={page.page}
-      pages={page.pages}
-      query={sp.q ?? ''}
-      prov={sp.prov ?? ''}
-      kind={sp.kind ?? ''}
-    />
+    <div className="space-y-6">
+      <PageHeader
+        title="Prospect"
+        description="Data toko dan distributor dari Google Maps."
+      />
+
+      <section aria-label="Ringkasan toko dan distributor" className="space-y-2">
+        {scope.length > 0 && (
+          <p className="text-xs text-muted-foreground">Filter: {scope.join(', ')}</p>
+        )}
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+          <StatCard
+            label="Location Total"
+            value={s.total}
+            icon={Store}
+            hint={`${nf.format(s.distributor)} distributor, ${nf.format(s.processor)} prosesor, ${nf.format(s.retail)} toko${s.unknown ? `, ${nf.format(s.unknown)} lainnya` : ''}`}
+            href={href('')}
+            active={tag === ''}
+          />
+          <StatCard
+            label="Prospect"
+            value={s.prospects}
+            icon={Crosshair}
+            tone="prospect"
+            percent={pct(s.prospects)}
+            hint={`${pct(s.prospects)}% dari total`}
+            href={href('prospek')}
+            active={tag === 'prospek'}
+          />
+          <StatCard
+            label="MKR Customer"
+            value={s.customer}
+            icon={UserCheck}
+            tone="good"
+            percent={pct(s.customer)}
+            hint="Sudah dikonfirmasi"
+            href={href('customer')}
+            active={tag === 'customer'}
+          />
+          <StatCard
+            label="Review Needed"
+            value={s.suggested}
+            icon={Sparkles}
+            tone="warn"
+            hint="Automatic suggestion"
+            href={href('saran')}
+            active={tag === 'saran'}
+          />
+          <StatCard
+            label="No Confirmation"
+            value={s.belum}
+            icon={CircleHelp}
+            hint="Including Review Needed"
+            href={href('belum')}
+            active={tag === 'belum'}
+          />
+          <StatCard
+            label="Not a Customer"
+            value={s.rejected}
+            icon={UserX}
+            hint="Ditandai manual"
+            href={href('bukan')}
+            active={tag === 'bukan'}
+          />
+        </div>
+      </section>
+
+      <PlaceTable
+        rows={page.rows.map((p) => {
+          const match = matchByPlace.get(p.placeId)
+          return {
+            placeId: p.placeId,
+            name: p.name,
+            address: p.address,
+            city: p.city,
+            // Google rarely fills city; the kabupaten the point falls in is the
+            // same fact, already resolved for the map.
+            areaName: p.city ?? (p.kabCode ? areaByCode(p.kabCode)?.name ?? null : null),
+            provinceCode: p.provinceCode,
+            kind: p.kind,
+            rating: p.rating,
+            ratingCount: p.ratingCount,
+            lat: p.lat,
+            lng: p.lng,
+            edited: edits.has(p.placeId) && !edits.get(p.placeId)!.deleted,
+            tag: match
+              ? {
+                  status: match.status,
+                  customerId: match.customerId,
+                  customerName: match.customerId === null ? null : customerName.get(match.customerId) ?? null,
+                }
+              : null,
+          }
+        })}
+        provinces={provinces}
+        total={page.total}
+        pageNum={page.page}
+        pages={page.pages}
+        perPage={PER_PAGE}
+        query={q}
+        prov={prov}
+        kind={kind}
+        tag={tag}
+      />
+    </div>
   )
 }

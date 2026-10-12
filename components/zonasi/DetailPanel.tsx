@@ -81,7 +81,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
           color,
         }}
       >
-        {isCustomer ? 'Pelanggan MKR' : 'Prospek'}
+        {isCustomer ? 'Customer MG' : 'Prospek'}
       </span>
 
       {marker.needsReview && (
@@ -105,7 +105,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
       <Field label="Alamat" value={marker.address} />
       <Field label="Wilayah" value={regionLabel(marker)} />
       <Field label="Kota" value={marker.city} />
-      <Field label="Kode pelanggan" value={marker.customerCode} mono />
+      <Field label="Kode Customer" value={marker.customerCode} mono />
       <Field label="Telepon" value={marker.phone} mono />
       <Field
         label="Rating"
@@ -119,7 +119,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
         label="Jenis"
         value={
           marker.placeKind && marker.placeKind !== 'unknown'
-            ? `Perkiraan: ${marker.placeKind === 'retail' ? 'toko' : 'distributor'}`
+            ? `Perkiraan: ${{ distributor: 'distributor', processor: 'prosesor', retail: 'toko' }[marker.placeKind]}`
             : null
         }
       />
@@ -175,14 +175,14 @@ function AreaDetail({
             color: 'var(--color-marker-prospect)',
           }}
         >
-          {nf.format(area.prospects)} usaha keramik, belum ada Customer MKR.
+          {nf.format(area.prospects)} usaha kaca, belum ada Customer MG.
         </p>
       )}
 
       {/* Prospects lead, matching what the shading encodes. */}
       <div className="mb-4 grid grid-cols-3 gap-2 text-center">
         <Stat label="Prospek" value={nf.format(area.prospects)} />
-        <Stat label="Pelanggan" value={nf.format(area.customers)} />
+        <Stat label="Customer" value={nf.format(area.customers)} />
         <Stat label="Cakupan" value={`${coverage}%`} />
       </div>
 

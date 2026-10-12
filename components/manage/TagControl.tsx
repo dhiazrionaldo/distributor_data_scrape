@@ -1,12 +1,22 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState, useTransition } from 'react'
+import { Check, Link2, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Command, CommandDialog, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem,
 } from '@/components/ui/command'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { setTag, searchCustomers } from '@/app/manage/actions'
-import type { Tag } from '@/lib/zonasi/manage/tagging'
+import type { MatchStatus } from '@/lib/zonasi/types'
+import { StatusDot } from './labels'
+
+export interface PlaceTag {
+  status: MatchStatus
+  customerId: number | null
+  customerName: string | null
+}
 
 interface CustomerHit {
   id: number
@@ -14,112 +24,149 @@ interface CustomerHit {
   name: string
 }
 
-// "Prospek" writes status: 'rejected', which runScrape.ts never re-proposes.
-// On the map, rejected and untagged look identical, so without this tooltip
-// the permanence of the choice would be invisible.
-const PROSPEK_TITLE =
-  'Ditandai permanen sebagai bukan pelanggan. Pemindaian berikutnya tidak akan mengusulkannya lagi.'
+export type TagChoice = 'customer' | 'prospek' | 'belum'
 
-export function TagControl({ placeId, tag }: { placeId: string; tag: Tag }) {
-  const [pickerOpen, setPickerOpen] = useState(false)
+/** Sends one tag decision and says what happened. */
+export function useTagAction(placeId: string) {
+  const [pending, start] = useTransition()
+
+  function apply(tag: TagChoice, customer?: { id: number; name: string }) {
+    const fd = new FormData()
+    fd.set('placeId', placeId)
+    fd.set('tag', tag)
+    if (customer) fd.set('customerId', String(customer.id))
+    start(async () => {
+      try {
+        await setTag(fd)
+        toast.success(
+          tag === 'customer'
+            ? 'Ditandai sebagai Customer'
+            : tag === 'prospek'
+              ? 'Ditandai bukan Customer'
+              : 'Status dihapus',
+        )
+      } catch {
+        toast.error('Gagal menyimpan')
+      }
+    })
+  }
+
+  return { apply, pending }
+}
+
+/**
+ * The status cell. A human decision shows as settled; the matcher's own guess
+ * shows as a question, with the answer one click away — the map already
+ * counts that guess as a customer, so a wrong one is worth catching here.
+ */
+export function TagStatus({
+  placeId, placeName, tag,
+}: {
+  placeId: string
+  placeName: string
+  tag: PlaceTag | null
+}) {
+  const { apply, pending } = useTagAction(placeId)
+
+  if (tag?.status === 'confirmed') {
+    return (
+      <div className="min-w-0">
+        <StatusDot color="var(--marker-customer)" label="Customer MKR" />
+        {tag.customerName && (
+          <div className="mt-0.5 truncate pl-3.5 text-xs text-muted-foreground">{tag.customerName}</div>
+        )}
+      </div>
+    )
+  }
+
+  if (tag?.status === 'rejected') {
+    return <StatusDot color="var(--marker-prospect)" label="Bukan Customer" />
+  }
+
+  if (tag && tag.customerId !== null && tag.customerName) {
+    const customer = { id: tag.customerId, name: tag.customerName }
+    return (
+      <div className="min-w-0">
+        <Tooltip>
+          <TooltipTrigger render={<span className="cursor-help" />}>
+            <StatusDot color="var(--warning)" label="Perlu konfirmasi" />
+          </TooltipTrigger>
+          <TooltipContent>
+            Dicocokkan otomatis dengan {tag.customerName}
+          </TooltipContent>
+        </Tooltip>
+        <div className="mt-1 flex items-center gap-1 pl-3.5">
+          <span className="max-w-[140px] truncate text-xs text-muted-foreground">{tag.customerName}</span>
+          <Button
+            size="xs" variant="outline" disabled={pending}
+            onClick={() => apply('customer', customer)}
+            aria-label={`Benar, ${placeName} adalah ${tag.customerName}`}
+          >
+            <Check /> Konfirmasi
+          </Button>
+          <Button
+            size="xs" variant="ghost" disabled={pending}
+            onClick={() => apply('prospek')}
+            aria-label={`Bukan, ${placeName} bukan Customer`}
+          >
+            <X /> Tolak
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
+  return <StatusDot color="var(--muted-foreground)" label="Belum dikonfirmasi" />
+}
+
+/**
+ * Search-and-pick for linking a place to a customer. Mounted only while open,
+ * so each open starts from an empty search.
+ */
+export function CustomerPicker({
+  placeId, placeName, onClose,
+}: {
+  placeId: string
+  placeName: string
+  onClose: () => void
+}) {
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<CustomerHit[]>([])
-
-  const pelangganForm = useRef<HTMLFormElement>(null)
-  const customerIdInput = useRef<HTMLInputElement>(null)
+  const { apply } = useTagAction(placeId)
 
   useEffect(() => {
-    if (!pickerOpen) return
     const id = setTimeout(() => {
       void searchCustomers(query).then(setHits)
     }, 200)
     return () => clearTimeout(id)
-  }, [query, pickerOpen])
-
-  // Reset on the way in rather than the way out, so opening the picker never
-  // flashes the previous search's results before the debounce refires.
-  function openPicker() {
-    setQuery('')
-    setHits([])
-    setPickerOpen(true)
-  }
-
-  function pickCustomer(c: CustomerHit) {
-    if (customerIdInput.current) customerIdInput.current.value = String(c.id)
-    setPickerOpen(false)
-    pelangganForm.current?.requestSubmit()
-  }
+  }, [query])
 
   return (
-    <div className="flex items-center gap-1">
-      <Button
-        type="button"
-        size="sm"
-        variant={tag === 'pelanggan' ? 'default' : 'outline'}
-        onClick={openPicker}
-      >
-        Pelanggan
-      </Button>
-      {/* Hidden form: submitted programmatically once a customer is picked
-          from the combobox below, so customerId is always set before post. */}
-      <form ref={pelangganForm} action={setTag} className="hidden">
-        <input type="hidden" name="placeId" value={placeId} />
-        <input type="hidden" name="tag" value="pelanggan" />
-        <input ref={customerIdInput} type="hidden" name="customerId" />
-      </form>
-
-      <form action={setTag}>
-        <input type="hidden" name="placeId" value={placeId} />
-        <input type="hidden" name="tag" value="prospek" />
-        <Button
-          type="submit"
-          size="sm"
-          variant={tag === 'prospek' ? 'default' : 'outline'}
-          title={PROSPEK_TITLE}
-        >
-          Prospek
-        </Button>
-      </form>
-
-      <form action={setTag}>
-        <input type="hidden" name="placeId" value={placeId} />
-        <input type="hidden" name="tag" value="belum" />
-        <Button
-          type="submit"
-          size="sm"
-          variant={tag === 'belum' ? 'default' : 'outline'}
-        >
-          Belum ditandai
-        </Button>
-      </form>
-
-      <CommandDialog
-        open={pickerOpen}
-        onOpenChange={setPickerOpen}
-        title="Pilih pelanggan"
-        description="Cari pelanggan untuk ditautkan ke prospek ini."
-      >
-        <Command shouldFilter={false}>
-          <CommandInput
-            value={query}
-            onValueChange={setQuery}
-            placeholder="Cari nama pelanggan…"
-          />
-          <CommandList>
-            <CommandEmpty>Tidak ada pelanggan yang cocok.</CommandEmpty>
-            <CommandGroup>
-              {hits.map((c) => (
-                <CommandItem key={c.id} value={String(c.id)} onSelect={() => pickCustomer(c)}>
-                  <span className="truncate">{c.name}</span>
-                  <span className="ml-2 shrink-0 font-mono text-[11px] text-muted-foreground">
-                    {c.code}
-                  </span>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          </CommandList>
-        </Command>
-      </CommandDialog>
-    </div>
+    <CommandDialog
+      open
+      onOpenChange={(open) => { if (!open) onClose() }}
+      title="Pilih Customer"
+      description={placeName}
+    >
+      <Command shouldFilter={false}>
+        <CommandInput value={query} onValueChange={setQuery} placeholder="Cari Customer…" />
+        <CommandList>
+          <CommandEmpty>Tidak ditemukan.</CommandEmpty>
+          <CommandGroup heading="Customer">
+            {hits.map((c) => (
+              <CommandItem
+                key={c.id}
+                value={String(c.id)}
+                onSelect={() => { apply('customer', c); onClose() }}
+              >
+                <Link2 className="text-muted-foreground" aria-hidden />
+                <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{c.code}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        </CommandList>
+      </Command>
+    </CommandDialog>
   )
 }

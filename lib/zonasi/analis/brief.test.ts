@@ -29,7 +29,7 @@ describe('buildBrief', () => {
   it('reports national totals from located markers only', () => {
     const brief = buildBrief(payload)
     expect(brief).toContain('4 prospek')
-    expect(brief).toContain('1 pelanggan')
+    expect(brief).toContain('1 Customer')
   })
 
   it('ranks provinces by prospects, most first', () => {
@@ -43,6 +43,13 @@ describe('buildBrief', () => {
     const bali = lines.find((l) => l.includes('Bali'))
     expect(jambi).toContain('BELUM-DIGARAP')
     expect(bali).not.toContain('BELUM-DIGARAP')
+  })
+
+  it('names the MGF map, not the ceramics one', () => {
+    const brief = buildBrief(payload)
+    expect(brief).toContain('Peta Zonasi MGF')
+    expect(brief).toContain('1 Customer MGF')
+    expect(brief).not.toMatch(/MKR|keramik/i)
   })
 
   it('states the scrape timestamp', () => {

@@ -14,7 +14,7 @@ import { readCustomers } from '@/lib/zonasi/ingest/customers'
 import { geocodeCustomers, GeocodeConfigError } from '@/lib/zonasi/ingest/geocode'
 import { relocateAll } from '@/lib/zonasi/geo/relocate'
 
-const XLSX = path.resolve(process.cwd(), 'lib/data_ref/Data Customer Lokal MKR.xlsx')
+const XLSX = path.resolve(process.cwd(), 'lib/data_ref/Data Customer Lokal MGF.xlsx')
 
 const nf = new Intl.NumberFormat('id-ID')
 
@@ -27,7 +27,7 @@ async function main(): Promise<void> {
 
   const rows = await readCustomers(XLSX)
   upsertCustomers(db, rows)
-  console.log(`Ingested ${nf.format(rows.length)} pelanggan.`)
+  console.log(`Ingested ${nf.format(rows.length)} Customer.`)
 
   const byProvince = new Map<string, number>()
   for (const r of rows) {
@@ -76,7 +76,7 @@ async function main(): Promise<void> {
   const rel = relocateAll(db)
   console.log(
     `Pemetaan wilayah: ${nf.format(rel.places)} lokasi, ` +
-    `${nf.format(rel.customers)} pelanggan · ` +
+    `${nf.format(rel.customers)} Customer · ` +
     `${nf.format(rel.exact)} tepat, ${nf.format(rel.nearest)} terdekat, ` +
     `${nf.format(rel.none)} di luar wilayah.`,
   )
@@ -89,7 +89,7 @@ async function main(): Promise<void> {
 
   const unplaced = listCustomers(db).filter((c) => c.lat === null)
   if (unplaced.length) {
-    console.log(`${nf.format(unplaced.length)} pelanggan belum punya koordinat.`)
+    console.log(`${nf.format(unplaced.length)} Customer belum punya koordinat.`)
   }
 }
 

@@ -41,7 +41,7 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   const pass = String(form.get('password') ?? '')
 
   if (!sameSecret(user, adminUser()) || !sameSecret(pass, adminPassword())) {
-    return { error: 'Username atau password salah.' }
+    return { error: 'Nama pengguna atau kata sandi salah.' }
   }
 
   const token = signSession(
@@ -94,16 +94,16 @@ export async function saveCustomer(_prev: FormState, form: FormData): Promise<Fo
 
   const province = resolveProvince(str(form, 'provinceCode') ?? city)
   if (!province) {
-    return { ok: false, error: `Provinsi tidak dikenali: "${str(form, 'provinceCode') ?? city}".` }
+    return { ok: false, error: 'Provinsi wajib diisi.' }
   }
 
   const lat = num(form, 'lat')
   const lng = num(form, 'lng')
   if ((lat === null) !== (lng === null)) {
-    return { ok: false, error: 'Isi lat dan lng bersama-sama, atau kosongkan keduanya.' }
+    return { ok: false, error: 'Isi latitude dan longitude, atau kosongkan keduanya.' }
   }
   if (lat !== null && lng !== null && !inIndonesia(lat, lng)) {
-    return { ok: false, error: 'Koordinat berada di luar Indonesia.' }
+    return { ok: false, error: 'Koordinat di luar wilayah Indonesia.' }
   }
 
   const db = getDb()
@@ -162,27 +162,27 @@ export async function savePlace(_prev: FormState, form: FormData): Promise<FormS
   await requireSession()
 
   const placeId = str(form, 'placeId')
-  if (!placeId) return { ok: false, error: 'placeId hilang.' }
+  if (!placeId) return { ok: false, error: 'Data tidak lengkap. Muat ulang halaman.' }
 
   const name = str(form, 'name')
   if (!name) return { ok: false, error: 'Nama wajib diisi.' }
 
   const city = str(form, 'city')
   const province = resolveProvince(str(form, 'provinceCode') ?? city ?? '')
-  if (!province) return { ok: false, error: 'Provinsi tidak dikenali.' }
+  if (!province) return { ok: false, error: 'Provinsi wajib diisi.' }
 
   const kind = String(form.get('kind') ?? 'unknown')
-  if (kind !== 'distributor' && kind !== 'retail' && kind !== 'unknown') {
-    return { ok: false, error: 'Jenis tidak valid.' }
+  if (kind !== 'distributor' && kind !== 'processor' && kind !== 'retail' && kind !== 'unknown') {
+    return { ok: false, error: 'Jenis usaha tidak valid.' }
   }
 
   const lat = num(form, 'lat')
   const lng = num(form, 'lng')
   if (lat === null || lng === null) {
-    return { ok: false, error: 'Lokasi wajib diisi untuk prospek.' }
+    return { ok: false, error: 'Latitude dan longitude wajib diisi.' }
   }
   if (!inIndonesia(lat, lng)) {
-    return { ok: false, error: 'Koordinat berada di luar Indonesia.' }
+    return { ok: false, error: 'Koordinat di luar wilayah Indonesia.' }
   }
 
   putPlaceEdit(getDb(), placeId, {
@@ -224,7 +224,7 @@ export async function setTag(form: FormData): Promise<void> {
   if (!placeId) return
 
   const db = getDb()
-  if (tag === 'pelanggan') {
+  if (tag === 'customer') {
     // Validated against real customer ids, not just "is a finite number":
     // Number(null) and Number('') both coerce to 0, and a stale or typo'd id
     // would otherwise write a match the map (customerById.get miss) and

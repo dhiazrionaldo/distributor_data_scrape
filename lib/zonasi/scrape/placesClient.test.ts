@@ -27,8 +27,8 @@ describe('searchText', () => {
     vi.stubGlobal('fetch', vi.fn(async () =>
       new Response(JSON.stringify(RESPONSE), { status: 200 })))
 
-    const { places, requests } = await searchText('distributor keramik di Banten', {
-      apiKey: 'k', provinceCode: BANTEN, term: 'distributor keramik', maxPages: 1,
+    const { places, requests } = await searchText('distributor kaca di Banten', {
+      apiKey: 'k', provinceCode: BANTEN, term: 'distributor kaca', maxPages: 1,
     })
 
     expect(requests).toBe(1)

@@ -50,12 +50,12 @@ export function ScanControl({ onFinished }: { onFinished: () => void }) {
 
       {phase === 'confirming' && view.confirmText && (
         <div className="absolute right-0 top-11 z-30 w-[280px] rounded-md border border-border bg-card p-3 shadow-lg">
-          <p className="mb-1 text-[13px] font-medium">Pindai ulang seluruh Indonesia?</p>
+          <p className="mb-1 text-[13px] font-medium">Scan ulang seluruh Indonesia?</p>
           <p className="mb-1 font-mono text-[11px] text-muted-foreground">
             {view.confirmText}
           </p>
           <p className="mb-3 text-[11px]" style={{ color: TONE_COLOR.warning }}>
-            Biaya ini ditagih ke Google Places setiap kali dijalankan.
+            Biaya ini merupakan estimasi yang akan dikenakan setiap kali dijalankan.
           </p>
           <div className="flex gap-2">
             <button
@@ -63,7 +63,7 @@ export function ScanControl({ onFinished }: { onFinished: () => void }) {
               onClick={() => void start()}
               className="h-8 flex-1 rounded-md bg-primary text-[13px] font-medium text-primary-foreground hover:opacity-90"
             >
-              Mulai pindai
+              Mulai Scan
             </button>
             <button
               type="button"

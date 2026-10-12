@@ -1,10 +1,12 @@
 'use client'
 
+import Link from 'next/link'
 import type { AreaSummary, ZonesPayload } from '@/lib/zonasi/query/summarize'
 import type { Filters } from '@/lib/zonasi/client/useZones'
 import { binLabels } from '@/lib/zonasi/query/bins'
 import { childLevel } from '@/lib/zonasi/geo/areas'
 import type { AreaLevel } from '@/lib/zonasi/types'
+import { SettingsIcon } from 'lucide-react'
 
 const nf = new Intl.NumberFormat('id-ID')
 
@@ -21,6 +23,8 @@ interface Props {
   level: AreaLevel
   filters: Filters
   reviewOpen: boolean
+  /** A /manage session exists. Only changes where the button points. */
+  canManage: boolean
   onToggle: (key: 'cust' | 'pros', on: boolean) => void
   onArea: (code: string | null) => void
   onWhitespace: (on: boolean) => void
@@ -28,7 +32,7 @@ interface Props {
 }
 
 export function FilterRail({
-  data, areas, level, filters, reviewOpen,
+  data, areas, level, filters, reviewOpen, canManage,
   onToggle, onArea, onWhitespace, onOpenReview,
 }: Props) {
   // Counts always reflect the full dataset so the two stay comparable when
@@ -146,9 +150,19 @@ export function FilterRail({
         Perlu review · {nf.format(data.reviewCount)}
       </button>
 
+      {/* Always visible, so there is a way in without typing the URL. The
+          session only picks the destination; /manage still guards itself. */}
+      <Link
+        href={canManage ? '/manage/customers' : '/manage/login'}
+        className="flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <SettingsIcon className="mr-2 h-4 w-4" />
+        Data Management
+      </Link>
+
       {/* {data.unplacedCustomers.length > 0 && (
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          {nf.format(data.unplacedCustomers.length)} pelanggan belum punya
+          {nf.format(data.unplacedCustomers.length)} Customer belum punya
           koordinat dan tidak tampil di peta.
         </p>
       )} */}

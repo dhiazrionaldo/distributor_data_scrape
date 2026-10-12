@@ -50,7 +50,7 @@ export function scanState({
   conflict?: boolean
 } = {}): ScanView {
   const idle: ScanView = {
-    busy: false, canStart: true, label: 'Pindai',
+    busy: false, canStart: true, label: 'Scan ulang',
     confirmText: null, percent: null, summary: null, tone: 'neutral',
   }
 

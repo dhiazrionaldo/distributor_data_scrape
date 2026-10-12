@@ -3,17 +3,20 @@ export type ProvinceCode = string
 export type GeocodeStatus = 'exact' | 'approximate' | 'city_centroid' | 'failed'
 
 /**
- * Where a place sits in the floor-ceramics channel: pabrik → distributor →
- * toko bangunan → pemasang.
+ * Where a place sits in the flat-glass channel: pabrik float → distributor →
+ * processor → toko kaca → pemasang.
  *
- * 'retail' replaced the old 'processor'. Processing is a glass idea — tempered,
- * laminated, IGU — and has no counterpart in tile, where the factory ships a
- * finished product. The split that does earn its keep is wholesale versus
- * shopfront: a distributor takes container loads and carries stock for a
- * region, a toko sells single boxes to whoever walks in. They are approached,
- * priced and serviced differently, so the map keeps them apart.
+ * A distributor (gudang, agen kaca lembaran) takes float by the crate and
+ * carries stock for a region. A processor cuts it into something else —
+ * tempered, laminated, mirror, IGU — or fabricates it into kusen aluminium and
+ * shower boxes. A toko kaca cuts to size for whoever walks in. All three buy
+ * glass; they are approached, priced and serviced differently, so the map
+ * keeps them apart.
+ *
+ * 'retail' is kept rather than renamed: rows and hand edits written while the
+ * map briefly targeted ceramics still carry it.
  */
-export type PlaceKind = 'distributor' | 'retail' | 'unknown'
+export type PlaceKind = 'distributor' | 'processor' | 'retail' | 'unknown'
 
 export type MatchStatus = 'auto' | 'confirmed' | 'rejected' | 'review'
 

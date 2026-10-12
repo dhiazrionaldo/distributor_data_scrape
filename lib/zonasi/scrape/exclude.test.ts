@@ -1,67 +1,63 @@
 import { describe, it, expect } from 'vitest'
 import { excludeReason } from './exclude'
 
-describe('excludeReason — MKR and its group', () => {
+describe('excludeReason — MGF and its group', () => {
   it.each([
-    'PT Muliakeramik Indahraya',
-    'PT Mulia Keramik Indahraya - Plant Cikarang',
-    'Muliakeramik Indahraya Tbk',
-    'PT Mulia Industrindo Tbk',
-    // Same group, glass side. A Mulia plant shown as a tile prospect is the
-    // error this list exists to prevent, whichever product it presses.
     'PT Muliaglass - Float Glass Division',
+    'PT Muliaglass Float Div. 3',
+    'PT Mulia Glass Safety Glass',
+    'Muliaglass Container Div',
+    'PT Mulia Industrindo Tbk',
+    'PT Muliakeramik Indahraya',
+    'Saint-Gobain Mulia Synergy',
   ])('excludes our own site %s', (name) => {
     expect(excludeReason(name)).toBe('own')
   })
 })
 
-describe('excludeReason — rival tile producers', () => {
+describe('excludeReason — rival float-glass producers', () => {
   it.each([
-    'PT Arwana Citramulia Tbk',
-    'PT Arwana Citramulia Tbk (Plant 5 Mojokerto)',
-    'PT Satyaraya Keramindo (Roman Factory)',
-    'PT Platinum Ceramics Industry',
-    'PT Keramika Indonesia Assosiasi',
-    'PT Jui Shin Indonesia',
+    'PT Asahimas Flat Glass Tbk (Cikampek Factory)',
+    'PT Asahimas Flat Glass Tbk (Head Office)',
+    'PT. Asahimas Flat Glass, Tbk. - Sidoarjo Factory',
+    'PT. Xinyi Glass Indonesia',
   ])('excludes producer %s', (name) => {
-    expect(excludeReason(name)).toBe('tile-producer')
+    expect(excludeReason(name)).toBe('float-producer')
   })
 })
 
 describe('excludeReason — brand mentions are NOT producers', () => {
   // These are shops that stock or fit the brand. Excluding them would delete
-  // exactly the prospects the map exists to find.
+  // exactly the prospects the map exists to find. The Asahimas ones are real
+  // places from the scrape.
   it.each([
-    'Toko Keramik Roman',
-    'Toko Roman Granit Jaya',
-    'TB Sumber Jaya - Keramik Arwana Platinum Roman',
-    'Depo Bangunan Keramik Granit',
-    'Toko Bangunan Mulia Jaya',
-    // "Mulia" is an ordinary Indonesian business word, not a claim on us.
-    'UD Mulia Keramik Bangunan Sejahtera',
-    'CV Sumber Mulia Granit',
-    'Gudang Granit Asia Tile Murah',
-    'Showroom Niro Granite Bandung',
-    'Essenza Tile Gallery Semarang',
+    'Toko Kaca Asahimas',
+    'Distributor kaca murah asahimas',
+    'Toko KACA PELITA MANDIRI MAMASA (ASAHIMAS)',
+    'DNA Alumunium & Kaca MULIA/ASAHIMAS glass furniture',
+    'Mulia Jaya Aluminium',
+    'Toko Mulia Kaca',
+    'Toko Mulia Glass Cikarang',
+    'CV Sumber Mulia Glass',
   ])('keeps %s', (name) => {
     expect(excludeReason(name)).toBeNull()
   })
 
-  it('keeps the toko bangunan and installers that buy tile', () => {
+  it('keeps the tempered and laminated processors that buy float glass', () => {
     for (const name of [
-      'Toko Bangunan Sumber Rejeki',
-      'UD Karya Material Bangunan',
-      'Jasa Pasang Keramik Bandung',
-      'Distributor Keramik Surabaya',
-      'CV Granit Indah Perkasa',
+      'Kaca Tempered Jakarta',
+      'PT. Intan Safety Glass',
+      'GDMI GLASS - Processor Kaca',
+      'Himalaya Abadi Cikarang Factory',
+      'PT Tamindo Lamiglass',
     ]) {
       expect(excludeReason(name)).toBeNull()
     }
   })
 
   it('is not fooled by punctuation or case', () => {
-    expect(excludeReason('pt. muliakeramik indahraya')).toBe('own')
-    expect(excludeReason('P.T. ARWANA CITRAMULIA TBK')).toBe('tile-producer')
+    expect(excludeReason('pt muliaglass float div 3')).toBe('own')
+    expect(excludeReason('P.T. ASAHIMAS FLAT GLASS TBK')).toBe('float-producer')
   })
 
   it('returns null for an empty name', () => {

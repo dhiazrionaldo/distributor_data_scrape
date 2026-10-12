@@ -69,7 +69,7 @@ export function ReviewQueue({
                 onClick={() => void decide(m, 'confirmed')}
                 className="h-8 flex-1 rounded-md bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50"
               >
-                Pelanggan
+                Customer
               </button>
               <button
                 type="button"

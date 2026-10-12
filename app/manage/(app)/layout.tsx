@@ -1,5 +1,6 @@
 import { requireSession } from '@/lib/zonasi/auth/session'
 import { ManageNav } from '@/components/manage/ManageNav'
+import { Toaster } from '@/components/ui/sonner'
 
 export const dynamic = 'force-dynamic'
 
@@ -8,12 +9,13 @@ export default async function ManageLayout({ children }: { children: React.React
   // requireSession() at the top of each Server Action — a layout does not
   // re-run when navigating between child routes, and an action invoked
   // directly never renders this at all.
-  await requireSession()
+  const session = await requireSession()
 
   return (
-    <div className="grid h-dvh grid-rows-[56px_minmax(0,1fr)] overflow-hidden">
-      <ManageNav />
-      <main className="min-h-0 overflow-y-auto p-6">{children}</main>
+    <div className="h-dvh overflow-y-auto bg-muted/40">
+      <ManageNav user={session.sub} />
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">{children}</main>
+      <Toaster position="bottom-right" richColors closeButton />
     </div>
   )
 }

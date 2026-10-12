@@ -11,8 +11,8 @@ interface AnalisChatProps {
 }
 
 const suggestions = [
-  'Wilayah mana yang paling layak digarap?',
-  'Bandingkan distributor dan toko keramik di zona ini.',
+  'Wilayah mana yang paling layak difollow up?',
+  'Bandingkan distributor dan prosesor kaca di zona ini.',
 ]
 
 function Spans({ spans }: { spans: MdSpan[] }) {
@@ -102,7 +102,7 @@ export function AnalisChat({ view }: AnalisChatProps) {
               <Bot size={18} aria-hidden="true" />
               <div>
                 <p className="text-sm font-semibold">AI Market Research</p>
-                <p className="text-[11px] text-emerald-100">Strategi penjualan keramik Indonesia</p>
+                <p className="text-[11px] text-emerald-100">Strategi penjualan kaca Indonesia</p>
               </div>
             </div>
             <div className="flex items-center gap-1">
@@ -120,7 +120,7 @@ export function AnalisChat({ view }: AnalisChatProps) {
           <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-sm">
             {messages.length === 0 && (
               <div className="space-y-3 text-muted-foreground">
-                <p>Tanyakan peluang wilayah, strategi distributor, toko bangunan, atau sentimen pasar keramik.</p>
+                <p>Tanyakan peluang wilayah, strategi distributor, prosesor kaca, atau sentimen pasar kaca.</p>
                 <div className="space-y-2">
                   {suggestions.map((suggestion) => (
                     <button key={suggestion} type="button" onClick={() => void send(suggestion)} className="block w-full rounded-lg border border-border px-3 py-2 text-left text-xs hover:border-emerald-600 hover:bg-emerald-50">

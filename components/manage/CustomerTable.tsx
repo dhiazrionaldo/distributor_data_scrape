@@ -1,240 +1,240 @@
 'use client'
 
-import { useMemo, useRef, useState } from 'react'
-import { useRouter, usePathname, useSearchParams } from 'next/navigation'
+import { useState, useTransition } from 'react'
+import {
+  MoreHorizontal, Pencil, Plus, Trash2, Undo2, UserRoundSearch,
+} from 'lucide-react'
+import { toast } from 'sonner'
 import {
   Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
 } from '@/components/ui/table'
-import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select'
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { removeCustomer, revertCustomer } from '@/app/manage/actions'
+import type { LocationState, CustomerView } from '@/lib/zonasi/manage/summary'
+import { cn } from '@/lib/utils'
 import { CustomerDialog, type CustomerFormValues } from './CustomerDialog'
-import type { GeocodeStatus } from '@/lib/zonasi/types'
+import {
+  ConfirmDialog, EmptyState, FilterChips, OptionSelect, Pagination, SearchBox, type ActiveFilter,
+} from './TableParts'
+import { LOCATION_LABEL, StatusDot } from './labels'
+import { useUrlParams } from './useUrlParams'
 
-const ALL_PROVINCES = '__all__'
-
-const GEOCODE_LABEL: Record<GeocodeStatus, string> = {
-  exact: 'Tepat',
-  approximate: 'Perkiraan',
-  city_centroid: 'Pusat kota',
-  failed: 'Gagal',
-}
-
-export interface CustomerTableRow {
-  code: string
-  name: string
-  city: string
-  provinceCode: string
-  phone: string | null
-  geocodeStatus: GeocodeStatus
-  lat: number | null
-  lng: number | null
-  title: string | null
-  addr1: string | null
-  addr2: string | null
-  addr3: string | null
-  postal: string | null
+export interface CustomerTableRow extends CustomerFormValues {
+  location: LocationState
   edited: boolean
 }
 
+const VIEW_LABEL: Record<Exclude<CustomerView, 'all'>, string> = {
+  check: 'Lokasi perkiraan',
+  missing: 'Tanpa lokasi',
+  changed: 'Diubah',
+}
+
+type Pending =
+  | { kind: 'delete'; row: CustomerTableRow }
+  | { kind: 'revert'; row: CustomerTableRow }
+
 export function CustomerTable({
-  rows, provinces, total, pageNum, pages, query, prov,
+  rows, provinces, total, pageNum, pages, perPage, query, prov, view,
 }: {
   rows: CustomerTableRow[]
   provinces: { code: string; name: string }[]
   total: number
   pageNum: number
   pages: number
+  perPage: number
   query: string
   prov: string
+  view: CustomerView
 }) {
-  const router = useRouter()
-  const pathname = usePathname()
-  const searchParams = useSearchParams()
+  const { push, pending: loading } = useUrlParams()
+  const [busy, startBusy] = useTransition()
 
-  const [q, setQ] = useState(query)
-  const debounce = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // undefined = closed, null = "Tambah pelanggan", object = editing that row.
+  // undefined = closed, null = adding, object = editing that row.
   const [editing, setEditing] = useState<CustomerFormValues | null | undefined>(undefined)
+  const [confirm, setConfirm] = useState<Pending | null>(null)
 
-  const provinceLabel = useMemo(
-    () => new Map(provinces.map((p) => [p.code, p.name])),
-    [provinces],
-  )
+  const provinceName = new Map(provinces.map((p) => [p.code, p.name]))
 
-  function pushParams(next: Record<string, string | null>) {
-    const params = new URLSearchParams(searchParams.toString())
-    for (const [key, value] of Object.entries(next)) {
-      if (value === null || value === '') params.delete(key)
-      else params.set(key, value)
-    }
-    const qs = params.toString()
-    router.replace(qs ? `${pathname}?${qs}` : pathname)
-  }
+  const filters: ActiveFilter[] = []
+  if (query) filters.push({ label: `“${query}”`, clear: () => push({ q: null, page: null }) })
+  if (prov) filters.push({ label: provinceName.get(prov) ?? prov, clear: () => push({ prov: null, page: null }) })
+  if (view !== 'all') filters.push({ label: VIEW_LABEL[view], clear: () => push({ view: null, page: null }) })
 
-  function onSearchChange(value: string) {
-    setQ(value)
-    if (debounce.current) clearTimeout(debounce.current)
-    debounce.current = setTimeout(() => pushParams({ q: value, page: null }), 300)
-  }
-
-  function onProvinceChange(value: string) {
-    pushParams({ prov: value === ALL_PROVINCES ? null : value, page: null })
-  }
-
-  function rowToFormValues(row: CustomerTableRow): CustomerFormValues {
-    return {
-      code: row.code,
-      title: row.title,
-      name: row.name,
-      addr1: row.addr1,
-      addr2: row.addr2,
-      addr3: row.addr3,
-      city: row.city,
-      provinceCode: row.provinceCode,
-      postal: row.postal,
-      phone: row.phone,
-      lat: row.lat,
-      lng: row.lng,
-    }
+  function runConfirm() {
+    if (!confirm) return
+    const { kind, row } = confirm
+    const fd = new FormData()
+    fd.set('code', row.code)
+    startBusy(async () => {
+      try {
+        if (kind === 'delete') {
+          await removeCustomer(fd)
+          toast.success('Customer dihapus')
+        } else {
+          await revertCustomer(fd)
+          toast.success('Perubahan dibatalkan')
+        }
+        setConfirm(null)
+      } catch {
+        toast.error('Gagal menyimpan')
+      }
+    })
   }
 
   return (
-    <div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Input
-          value={q}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Cari nama atau kota…"
-          className="w-full max-w-xs"
-        />
-        <Select
-          value={prov || ALL_PROVINCES}
-          onValueChange={(value) => onProvinceChange(String(value))}
-        >
-          <SelectTrigger className="w-56">
-            <SelectValue placeholder="Semua provinsi" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_PROVINCES}>Semua provinsi</SelectItem>
-            {provinces.map((p) => (
-              <SelectItem key={p.code} value={p.code}>{p.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Button className="ml-auto" onClick={() => setEditing(null)}>
-          Tambah pelanggan
-        </Button>
-      </div>
-
-      <div className="rounded-lg border border-border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Kode</TableHead>
-              <TableHead>Nama</TableHead>
-              <TableHead>Kota</TableHead>
-              <TableHead>Provinsi</TableHead>
-              <TableHead>Telepon</TableHead>
-              <TableHead>Geocode</TableHead>
-              <TableHead className="text-right">Aksi</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={7} className="text-center text-muted-foreground">
-                  Tidak ada pelanggan yang cocok.
-                </TableCell>
-              </TableRow>
-            )}
-            {rows.map((row) => (
-              <TableRow key={row.code}>
-                <TableCell className="font-mono text-[12px]">{row.code}</TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <span className="max-w-[280px] truncate">{row.name}</span>
-                    {row.edited && (
-                      <Badge variant="outline" className="shrink-0">diubah manual</Badge>
-                    )}
-                  </div>
-                </TableCell>
-                <TableCell>{row.city || '–'}</TableCell>
-                <TableCell>{provinceLabel.get(row.provinceCode) ?? row.provinceCode}</TableCell>
-                <TableCell className="font-mono text-[12px]">{row.phone || '–'}</TableCell>
-                <TableCell>
-                  {row.lat === null || row.lng === null
-                    ? <span style={{ color: 'var(--color-warning)' }}>Tidak ada koordinat</span>
-                    : GEOCODE_LABEL[row.geocodeStatus]}
-                </TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-1">
-                    <Button variant="outline" size="sm" onClick={() => setEditing(rowToFormValues(row))}>
-                      Ubah
-                    </Button>
-                    {row.edited && (
-                      <form action={revertCustomer}>
-                        <input type="hidden" name="code" value={row.code} />
-                        <Button type="submit" variant="outline" size="sm">
-                          Kembalikan ke data ERP
-                        </Button>
-                      </form>
-                    )}
-                    <form
-                      action={removeCustomer}
-                      onSubmit={(e) => {
-                        if (!confirm(`Hapus pelanggan "${row.name}"?`)) e.preventDefault()
-                      }}
-                    >
-                      <input type="hidden" name="code" value={row.code} />
-                      <Button type="submit" variant="destructive" size="sm">
-                        Hapus
-                      </Button>
-                    </form>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
-
-      <div className="mt-3 flex items-center justify-between text-[13px] text-muted-foreground">
-        <span>{total} pelanggan</span>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline" size="sm"
-            disabled={pageNum <= 1}
-            onClick={() => pushParams({ page: String(pageNum - 1) })}
-          >
-            Sebelumnya
-          </Button>
-          <span>Halaman {pageNum} dari {pages}</span>
-          <Button
-            variant="outline" size="sm"
-            disabled={pageNum >= pages}
-            onClick={() => pushParams({ page: String(pageNum + 1) })}
-          >
-            Berikutnya
+    <div className="overflow-hidden rounded-xl bg-card ring-1 ring-foreground/10">
+      <div className="flex flex-col gap-3 border-b p-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <SearchBox
+            value={query}
+            onSearch={(q) => push({ q, page: null })}
+            placeholder="Cari nama atau kota…"
+            pending={loading}
+          />
+          <OptionSelect
+            value={prov}
+            onChange={(v) => push({ prov: v, page: null })}
+            options={provinces.map((p) => ({ value: p.code, label: p.name }))}
+            allLabel="Semua provinsi"
+          />
+          <Button className="h-9 sm:ml-auto" onClick={() => setEditing(null)}>
+            <Plus aria-hidden />
+            Tambah Customer
           </Button>
         </div>
+        <FilterChips filters={filters} onClearAll={() => push({ q: null, prov: null, view: null, page: null })} />
       </div>
+
+      <div className={cn('transition-opacity', loading && 'pointer-events-none opacity-60')} aria-busy={loading}>
+        {rows.length === 0 ? (
+          <EmptyState
+            icon={UserRoundSearch}
+            title="Tidak ada data"
+            description={filters.length > 0
+              ? 'Ubah kata kunci atau filter.'
+              : 'Belum ada Customer.'}
+            action={filters.length > 0 && (
+              <Button variant="outline" onClick={() => push({ q: null, prov: null, view: null, page: null })}>
+                Hapus semua filter
+              </Button>
+            )}
+          />
+        ) : (
+          <Table>
+            <TableHeader className="bg-muted/50">
+              <TableRow className="hover:bg-transparent">
+                <TableHead className="pl-4">Customer</TableHead>
+                <TableHead>Kota</TableHead>
+                <TableHead className="hidden lg:table-cell">Telepon</TableHead>
+                <TableHead>Lokasi</TableHead>
+                <TableHead className="w-12 pr-4"><span className="sr-only">Aksi</span></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => {
+                const loc = LOCATION_LABEL[row.location]
+                return (
+                  <TableRow key={row.code} className="group">
+                    <TableCell className="py-3 pl-4">
+                      <button
+                        type="button"
+                        onClick={() => setEditing(row)}
+                        className="block max-w-[320px] truncate text-left font-medium hover:text-primary hover:underline underline-offset-2"
+                      >
+                        {row.name}
+                      </button>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <span className="font-mono">{row.code}</span>
+                        {row.title && <span className="truncate">· {row.title}</span>}
+                        {row.manual && <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">Manual</Badge>}
+                        {row.edited && <Badge variant="outline" className="h-4 px-1.5 text-[10px]">Diedit</Badge>}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div className="text-sm">{row.city || '–'}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {provinceName.get(row.provinceCode) ?? row.provinceCode}
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden font-mono text-xs lg:table-cell">
+                      {row.phone
+                        ? <a href={`tel:${row.phone}`} className="hover:text-primary hover:underline">{row.phone}</a>
+                        : <span className="text-muted-foreground">–</span>}
+                    </TableCell>
+                    <TableCell>
+                      <Tooltip>
+                        <TooltipTrigger render={<span className="cursor-help" />}>
+                          <StatusDot color={loc.color} label={loc.label} />
+                        </TooltipTrigger>
+                        <TooltipContent>{loc.hint}</TooltipContent>
+                      </Tooltip>
+                    </TableCell>
+                    <TableCell className="pr-4 text-right">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={<Button variant="ghost" size="icon" aria-label={`Aksi untuk ${row.name}`} />}
+                        >
+                          <MoreHorizontal />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-52">
+                          <DropdownMenuItem onClick={() => setEditing(row)}>
+                            <Pencil /> Edit
+                          </DropdownMenuItem>
+                          {row.edited && (
+                            <DropdownMenuItem onClick={() => setConfirm({ kind: 'revert', row })}>
+                              <Undo2 /> Batalkan perubahan
+                            </DropdownMenuItem>
+                          )}
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem variant="destructive" onClick={() => setConfirm({ kind: 'delete', row })}>
+                            <Trash2 /> Hapus
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        )}
+      </div>
+
+      <Pagination
+        page={pageNum} pages={pages} total={total} perPage={perPage} noun="Customer"
+        onPage={(p) => push({ page: String(p) })}
+      />
 
       {editing !== undefined && (
         <CustomerDialog
           customer={editing}
           provinces={provinces}
-          onOpenChange={(open) => {
-            if (!open) setEditing(undefined)
-          }}
+          onOpenChange={(open) => { if (!open) setEditing(undefined) }}
         />
       )}
+
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(open) => { if (!open && !busy) setConfirm(null) }}
+        icon={confirm?.kind === 'revert' ? Undo2 : Trash2}
+        pending={busy}
+        onConfirm={runConfirm}
+        title={confirm?.kind === 'revert' ? 'Batalkan perubahan?' : 'Hapus Customer?'}
+        confirmLabel={confirm?.kind === 'revert' ? 'Batalkan perubahan' : 'Hapus'}
+        description={
+          confirm?.kind === 'revert'
+            ? 'Data akan dikembalikan sesuai ERP.'
+            : confirm?.row.manual
+              ? 'Data akan dihapus permanen.'
+              : 'Customer tidak akan tampil di daftar dan peta.'
+        }
+      />
     </div>
   )
 }
