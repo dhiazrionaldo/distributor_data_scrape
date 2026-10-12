@@ -62,10 +62,14 @@ export function ReviewQueue({
               {m.customerCode ?? '—'}
               {m.city ? ` · ${m.city}` : ''}
             </div>
-            {/* Distance leads because the link was decided by distance, while
-                matches.score holds name similarity and reads misleadingly low:
-                "GABINA GLASS" against "Toko Kaca Gabina" at 28 m scores 0.25.
-                A reviewer shown only the score would reject a correct pair. */}
+            {/* Distance leads because matches.score holds name similarity,
+                which reads misleadingly low on correct pairs: "GABINA GLASS"
+                against "Toko Kaca Gabina" at 28 m scores 0.25, and a reviewer
+                shown only the score would reject it. The visit import decides
+                its links by distance outright (linkStatusFor); the matcher
+                decides by the score, so there the distance is the second
+                opinion the score cannot give. Absent when the linked customer
+                has no coordinates — that is missing data, not a broken card. */}
             {m.matchMetres !== null && (
               <div className="mb-3 text-[12px]">
                 <span className="font-medium">{Math.round(m.matchMetres)} m</span>
