@@ -62,6 +62,16 @@ export function ReviewQueue({
               {m.customerCode ?? '—'}
               {m.city ? ` · ${m.city}` : ''}
             </div>
+            {/* Distance leads because the link was decided by distance, while
+                matches.score holds name similarity and reads misleadingly low:
+                "GABINA GLASS" against "Toko Kaca Gabina" at 28 m scores 0.25.
+                A reviewer shown only the score would reject a correct pair. */}
+            {m.matchMetres !== null && (
+              <div className="mb-3 text-[12px]">
+                <span className="font-medium">{Math.round(m.matchMetres)} m</span>
+                <span className="text-muted-foreground"> dari lokasi customer</span>
+              </div>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"
