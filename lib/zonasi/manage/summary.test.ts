@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   locationOf, summarizeCustomers, filterCustomers,
-  summarizePlaces, filterPlaces,
+  summarizePlaces, filterPlaces, PLACE_TAGS,
 } from './summary'
 import type { MatchRow } from '@/lib/zonasi/db/repository'
 import type { PlaceKind } from '@/lib/zonasi/types'
@@ -207,5 +207,49 @@ describe('summarizePlaces — the cards must not move', () => {
   it('puts every place in exactly one of customer, suggested, prospects', () => {
     const s = summarizePlaces(places, matches, customerIds)
     expect(s.customer + s.suggested + s.prospects).toBe(s.total) // 1 + 2 + 4 = 7
+  })
+})
+
+describe('filterPlaces — matches naming a deleted customer', () => {
+  // Customer 99 is absent from `customerIds`, as after deleteCustomer.
+  const places = [
+    place('live', 'retail'), place('gone-confirmed', 'retail'),
+    place('gone-auto', 'retail'), place('gone-rejected', 'retail'),
+    place('bare', 'retail'),
+  ]
+  const matches = new Map([
+    ['live', match('live', 'confirmed', 7)],
+    ['gone-confirmed', match('gone-confirmed', 'confirmed', 99)],
+    ['gone-auto', match('gone-auto', 'auto', 99)],
+    ['gone-rejected', match('gone-rejected', 'rejected', 99)],
+  ])
+  const customerIds = new Set([7])
+  const ids = (tag: string) => filterPlaces(places, tag, matches, customerIds).map((p) => p.placeId)
+
+  it('a confirmed match to a deleted customer is not a customer', () => {
+    expect(ids('customer')).toEqual(['live'])
+  })
+
+  it('it is a prospect with no decision, like a place with no match', () => {
+    expect(ids('prospek')).toEqual(['gone-confirmed', 'gone-auto', 'gone-rejected', 'bare'])
+    expect(ids('belum')).toEqual(['gone-confirmed', 'gone-auto', 'bare'])
+  })
+
+  it('an auto match to a deleted customer is not a suggestion', () => {
+    expect(ids('saran')).toEqual([])
+  })
+
+  it('a rejection survives its customer being deleted', () => {
+    expect(ids('bukan')).toEqual(['gone-rejected'])
+  })
+
+  // The module's reason to exist: a card's number is its filter's row count.
+  it.each(PLACE_TAGS)('the "%s" card counts exactly the rows its filter returns', (tag) => {
+    const s = summarizePlaces(places, matches, customerIds)
+    const count = {
+      prospek: s.prospects, customer: s.customer, saran: s.suggested,
+      belum: s.belum, bukan: s.rejected,
+    }[tag]
+    expect(filterPlaces(places, tag, matches, customerIds)).toHaveLength(count)
   })
 })
