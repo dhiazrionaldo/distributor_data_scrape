@@ -21,6 +21,9 @@ export function selectStale(
   const out: ScoreInput[] = []
   for (const input of inputs) {
     if (out.length >= limit) break
+    // Deliberately ahead of the version guard below: --force is a human
+    // saying "re-score it anyway". Silently skipping rows they asked for
+    // would be a partial result with nothing to show it happened.
     if (force) { out.push(input); continue }
     const row = scores.get(input.placeId)
     if (!row) { out.push(input); continue }
