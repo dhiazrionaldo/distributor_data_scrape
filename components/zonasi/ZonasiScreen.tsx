@@ -1,9 +1,10 @@
 'use client'
-import Logo from '@/public/Logo.png'
+import Logo from '@/public/market.svg'
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
 import { useZones, useZonasiState } from '@/lib/zonasi/client/useZones'
+import type { Selection } from '@/lib/zonasi/client/useZones'
 import { readDrill, type Crumb } from '@/lib/zonasi/client/useDrillDown'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import { islandByCode } from '@/lib/zonasi/geo/islands'
@@ -21,9 +22,12 @@ import { ZoneSummaryCard } from './ZoneSummaryCard'
 import { MapModeToggle, type MapMode } from './MapModeToggle'
 import { AnalisChat } from './AnalisChat'
 import { AreaListCard } from './AreaListCard'
-import { ArrowLeft, List, X } from 'lucide-react'
+import { ExportDialog } from './ExportDialog'
+import { scopeProvinces } from '@/lib/zonasi/export/scope'
+import { ArrowLeft, ChevronLeft, List, X } from 'lucide-react'
 import type { AnalisView } from '@/lib/zonasi/analis/contract'
 import Image from 'next/image'
+import { cn } from '@/lib/utils'
 
 // Leaflet touches `window` at import time, so it must not render on the
 // server. Loading it lazily also keeps the tile library out of the Zona view.
@@ -52,6 +56,8 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
   const params = useSearchParams()
   const [mode, setMode] = useState<MapMode>('zona')
   const [reviewOpen, setReviewOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
+  const [railOpen, setRailOpen] = useState(true)
 
   const drill = useMemo(() => readDrill(params), [params])
 
@@ -147,6 +153,30 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
 
   // The pane floats over the map, so it needs a visible way out; Escape alone
   // is not discoverable. Same one-step-up behaviour as the Escape handler.
+  // Stable by identity, so ZonaMap's memo actually holds: an inline arrow here
+  // would hand it a new prop on every render of this screen and re-render the
+  // whole map for, say, the filter rail sliding open.
+  // Scores whatever is still unjudged, then re-reads the data, so the numbers
+  // the user sees after a Refresh include what this click just paid for.
+  //
+  // Every failure is swallowed deliberately. This button's real job - re-read
+  // the database - is free and always works; a missing API key (503), a rate
+  // limit (429) or an offline scorer must not take that away. fetch only
+  // rejects on a network error, and a non-2xx answer is simply not looked at.
+  const refreshAll = useCallback(async () => {
+    try {
+      await fetch('/api/score/top-up', { method: 'POST' })
+    } catch {
+      // ignored, see above
+    }
+    await refresh()
+  }, [refresh])
+
+  const onSelectOnMap = useCallback((s: Selection | null) => {
+    setReviewOpen(false)
+    patch({ sel: s ? `${s.kind}:${s.id}` : null })
+  }, [patch])
+
   const closePane = useCallback(() => {
     if (reviewOpen) setReviewOpen(false)
     else patch({ sel: null })
@@ -233,14 +263,18 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
     <div className="grid h-dvh grid-rows-[56px_minmax(0,1fr)] overflow-hidden">
       <header className="flex items-center gap-4 border-b border-border px-4">
         {/* Logo Here */}
-        <Image 
-          src={Logo} 
-          alt="Mulia Glass Logo" 
-          width={mode === 'zona' ? 210 : 100}
+        <Image
+          src={Logo}
+          alt="Mulia Glass"
+          width={mode === 'zona' ? 32 : 24}
           height={32}
-          className="ml-2" 
         />
-        {/* <h1 className="text-xl font-semibold tracking-tight">Mulia Glass Zone</h1> */}
+        <div className='grid rows flex'>
+          <h1 className="text-xl font-semibold tracking-tight">MG - Pinpoint</h1>
+          <p className="text-sm text-muted-foreground">
+            Right Place. Right Opportunity.
+          </p>
+        </div>
 
         <input
           type="search"
@@ -259,11 +293,11 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
                   data.lastRun?.finishedAt ?? null,
                 )}`}
           </span>
-          {/* Free: re-reads the database. The paid Places sweep is Pindai. */}
+          {/* Re-reads the database and tops up unjudged prospects (bounded, see refreshAll). The paid Places sweep is Pindai. */}
           <ScanControl onFinished={() => void refresh()} />
           <button
             type="button"
-            onClick={() => void refresh()}
+            onClick={() => void refreshAll()}
             className="h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Refresh
@@ -271,29 +305,95 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
         </div>
       </header>
 
-      {/* Two columns at every width: filters, then map. The detail pane is an
-          overlay rather than a third column, so the map never changes width.
+      {/* Two columns: filters, then map. The detail pane is an overlay rather
+          than a third column, so opening it never changes the map's width.
           That matters — ZonaMap keys its pan/zoom on the container size, so a
           reflow here would reset the view (and hide markers at low zoom) on
-          the very click that opened the pane. */}
-      <div className="relative grid min-h-0 grid-cols-[minmax(190px,240px)_minmax(0,1fr)] lg:grid-cols-[minmax(200px,260px)_minmax(0,1fr)]">
-        <aside className="min-h-0 overflow-y-auto border-r border-border bg-sidebar p-4">
-          <FilterRail
-            data={data}
-            areas={areas}
-            level={drill.level}
-            filters={filters}
-            reviewOpen={reviewOpen}
-            canManage={canManage}
-            onToggle={(key, on) => patch({ [key]: on ? null : '0' })}
-            onArea={(code) => {
-              const area = code ? areaByCode(code) : null
-              onNavigate(area ? { kind: 'area', area } : null)
-            }}
-            onWhitespace={(on) => patch({ ws: on ? '1' : null })}
-            onOpenReview={() => setReviewOpen((v) => !v)}
-          />
-        </aside>
+          the very click that opened the pane. Collapsing the rail DOES resize
+          the map, and the refit is wanted there: the viewport really changed. */}
+      <div className="relative grid min-h-0 grid-cols-[auto_minmax(0,1fr)]">
+        {/* The rail's own width is the one animated length, and the handle is
+            pinned to this wrapper's edge, so the two cannot fall out of step.
+            A width in px, never `width: var(--x)`: Chrome recomputes the
+            latter in a single jump instead of interpolating it.
+            Nothing is clipped here — the handle has to stick out — so the
+            scrolling and the clipping both sit on the <aside> inside. */}
+        <div
+          className={cn(
+            'relative z-30 min-h-0 min-w-0 border-r border-border bg-sidebar',
+            'transition-[width] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none',
+            railOpen ? 'w-[190px] md:w-[240px] lg:w-[260px]' : 'w-4',
+          )}
+        >
+          {/* inert takes the hidden controls out of the tab order without
+              unmounting them, which would kill the transition. */}
+          <aside
+            id="filter-rail"
+            aria-label="Filter dan legenda"
+            inert={!railOpen}
+            className={cn(
+              'h-full w-full overflow-x-hidden',
+              railOpen ? 'overflow-y-auto' : 'overflow-y-hidden',
+            )}
+          >
+            {/* Held at the open width so the controls never reflow while the
+                rail animates — the aside clips them instead. */}
+            <div
+              className={cn(
+                'w-[190px] p-4 md:w-[240px] lg:w-[260px]',
+                // `translate`, not `transform`: Tailwind v4 writes the
+                // utility to the individual property, which a transform
+                // transition does not cover.
+                'transition-[opacity,translate] duration-200 ease-out motion-reduce:transition-none',
+                railOpen ? 'translate-x-0 opacity-100' : '-translate-x-2 opacity-0',
+              )}
+            >
+              <FilterRail
+                data={data}
+                areas={areas}
+                level={drill.level}
+                filters={filters}
+                reviewOpen={reviewOpen}
+                canManage={canManage}
+                onToggle={(key, on) => patch({ [key]: on ? null : '0' })}
+                onArea={(code) => {
+                  const area = code ? areaByCode(code) : null
+                  onNavigate(area ? { kind: 'area', area } : null)
+                }}
+                onWhitespace={(on) => patch({ ws: on ? '1' : null })}
+                onOpenReview={() => setReviewOpen((v) => !v)}
+                onExport={() => setExportOpen(true)}
+              />
+            </div>
+          </aside>
+
+          {/* Half on the rail, half on the map and vertically centred, so it
+              reads as the card's own handle — and it is the only part of the
+              rail left on screen once that card is shut. Outside the <aside>
+              so the scroll container cannot clip it or scroll it away. */}
+          <button
+            type="button"
+            onClick={() => setRailOpen((v) => !v)}
+            aria-expanded={railOpen}
+            aria-controls="filter-rail"
+            aria-label={railOpen ? 'Sembunyikan panel filter' : 'Tampilkan panel filter'}
+            title={railOpen ? 'Sembunyikan panel filter' : 'Tampilkan panel filter'}
+            className={cn(
+              'absolute right-0 top-1/2 flex h-7 w-7 -translate-y-1/2 translate-x-1/2',
+              'items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-md',
+              'transition-colors hover:bg-muted hover:text-foreground',
+              'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+            )}
+          >
+            <ChevronLeft
+              aria-hidden
+              className={cn(
+                'h-4 w-4 transition-transform duration-300 ease-out motion-reduce:transition-none',
+                railOpen ? 'rotate-0' : 'rotate-180',
+              )}
+            />
+          </button>
+        </div>
 
         {/* The single column is spelled out rather than left implicit. An
             implicit grid column is auto-sized to max-content, so the band's
@@ -318,10 +418,7 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
                 selection={selection}
                 whitespaceOnly={filters.whitespaceOnly}
                 hasAnyData={data.markers.length > 0}
-                onSelect={(s) => {
-                  setReviewOpen(false)
-                  patch({ sel: s ? `${s.kind}:${s.id}` : null })
-                }}
+                onSelect={onSelectOnMap}
                 onNavigate={onNavigate}
               />
             ) : (
@@ -430,6 +527,17 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
           </aside>
         )}
       </div>
+      {/* Mounted only while open, so it opens on the province the map is on
+          rather than on whatever was picked last time. Given the FULL marker
+          list: the dialog scopes the export itself. */}
+      {exportOpen && (
+        <ExportDialog
+          markers={data.markers}
+          defaultProvinces={scopeProvinces(drill)}
+          onOpenChange={setExportOpen}
+        />
+      )}
+
       <AnalisChat view={analisView} />
     </div>
   )
