@@ -34,12 +34,24 @@ describe('RUBRIC', () => {
 })
 
 describe('SCORE_SCHEMA', () => {
-  it('pins the four business types and forbids extra properties', () => {
-    const props = JSON.stringify(SCORE_SCHEMA)
-    expect(props).toContain('distributor')
-    expect(props).toContain('processor')
-    expect(props).toContain('retail')
-    expect(props).toContain('not_glass')
-    expect(props).toContain('"additionalProperties":false')
+  const item = (SCORE_SCHEMA.properties as {
+    scores: { items: Record<string, unknown> }
+  }).scores.items
+
+  it('forbids extra properties on each score', () => {
+    expect(item.additionalProperties).toBe(false)
+  })
+
+  it('requires all five keys on each score', () => {
+    expect(item.required).toEqual([
+      'id', 'business_type', 'type_confidence', 'visit_score', 'reason',
+    ])
+  })
+
+  it('pins business_type to exactly the four types', () => {
+    const props = item.properties as { business_type: { enum: string[] } }
+    expect(props.business_type.enum).toEqual([
+      'distributor', 'processor', 'retail', 'not_glass',
+    ])
   })
 })

@@ -48,6 +48,22 @@ describe('parseScores', () => {
     expect(parseScores(reply([{ ...good, business_type: 'bengkel' }]), asked)).toEqual([])
   })
 
+  it('drops an entry whose visit_score is null rather than scoring it 0', () => {
+    expect(parseScores(reply([{ ...good, visit_score: null }]), asked)).toEqual([])
+  })
+
+  it('drops an entry whose type_confidence is not a number', () => {
+    expect(parseScores(reply([{ ...good, type_confidence: 'abc' }]), asked)).toEqual([])
+  })
+
+  it('drops an entry whose visit_score is an empty string rather than scoring it 0', () => {
+    expect(parseScores(reply([{ ...good, visit_score: '' }]), asked)).toEqual([])
+  })
+
+  it('drops an entry whose visit_score key is missing', () => {
+    expect(parseScores(reply([{ ...good, visit_score: undefined }]), asked)).toEqual([])
+  })
+
   it('drops an entry whose reason is empty', () => {
     expect(parseScores(reply([{ ...good, reason: '   ' }]), asked)).toEqual([])
   })

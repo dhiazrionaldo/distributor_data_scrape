@@ -5,9 +5,11 @@ const TYPES: ReadonlySet<string> = new Set([
 ])
 
 function clamp(value: unknown): number | null {
-  const n = Number(value)
-  if (!Number.isFinite(n)) return null
-  return Math.min(100, Math.max(0, Math.round(n)))
+  // Only a real number. Number(null), Number('') and Number([]) are all 0,
+  // so coercing here would turn a missing score into "not worth visiting" —
+  // a judgement the model never made.
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null
+  return Math.min(100, Math.max(0, Math.round(value)))
 }
 
 /**
