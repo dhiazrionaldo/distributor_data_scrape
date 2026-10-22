@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite'
 import type Anthropic from '@anthropic-ai/sdk'
 import {
-  listPlaces, listMatches, listPlaceScores, putPlaceScores,
+  listPlaces, listMatches, listCustomers, listPlaceScores, putPlaceScores,
 } from '@/lib/zonasi/db/repository'
 import { markerStateOf, isCustomerState } from '@/lib/zonasi/matchState'
 import { toScoreInput, hashInput } from './input'
@@ -62,7 +62,11 @@ export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult
   const places = listPlaces(db)
   // Spread, not `.values().map()`: iterator helpers are not in this project's
   // lib target.
-  const customerIds = new Set([...matches.values()].map((m) => m.customerId))
+  // From the customers table, not from the matches: markerStateOf uses this
+  // to downgrade a match whose customer row is gone, and a set built from the
+  // matches themselves answers "yes" for every match, so that rule would be
+  // dead here while the map still applies it.
+  const customerIds = new Set(listCustomers(db).map((c) => c.id))
 
   const candidates: ScoreInput[] = []
   for (const p of places) {
@@ -117,8 +121,8 @@ export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult
       failed += batch.length - rows.length
     } catch (err) {
       // Logged, not thrown: one bad batch must not discard the batches
-      // already written. This is the only record of WHY a batch failed —
-      // a bad key, a 400 on the request shape, a rate limit — so without
+      // already written. This is the only record of WHY a batch failed â€”
+      // a bad key, a 400 on the request shape, a rate limit â€” so without
       // it an operator sees a count and no cause.
       console.error(
         `[score] batch of ${batch.length} failed:`,

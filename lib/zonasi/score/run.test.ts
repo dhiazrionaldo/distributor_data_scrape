@@ -3,6 +3,8 @@ import type { DatabaseSync } from 'node:sqlite'
 import type Anthropic from '@anthropic-ai/sdk'
 import { openDb, migrate, upsertPlaces, putMatch, upsertCustomers, listCustomers, listPlaceScores } from '@/lib/zonasi/db/repository'
 import type { PlaceInput } from '@/lib/zonasi/db/repository'
+import { MODEL } from './contract'
+import { RUBRIC } from './prompt'
 import { scorePlaces, type ScoreClient } from './run'
 
 let db: DatabaseSync
@@ -114,5 +116,43 @@ describe('scorePlaces', () => {
     expect(result.scored).toBe(1)
     expect(listPlaceScores(db).has('p2')).toBe(true)
     expect(listPlaceScores(db).has('p1')).toBe(false)
+  })
+
+  it('scores a place whose matched customer no longer exists', async () => {
+    upsertPlaces(db, [place('p1')])
+    upsertCustomers(db, [{
+      code: 'C1', title: 'PT', name: 'PT KACA', nameNorm: 'PT KACA',
+      addr1: null, addr2: null, addr3: null, city: 'BANDUNG',
+      provinceCode: 'jawa-barat', postal: null, phone: null,
+    }])
+    const customerId = listCustomers(db)[0].id
+    putMatch(db, { placeId: 'p1', customerId, score: 1, status: 'confirmed' })
+    // The schema's foreign key forbids a dangling match, so switch it off to
+    // reproduce one. The map draws this as a prospect, so it must be judged.
+    db.exec('PRAGMA foreign_keys = OFF')
+    db.prepare('DELETE FROM customers WHERE id = ?').run(customerId)
+    const result = await scorePlaces({ client: fakeClient(), db })
+    expect(result.scored).toBe(1)
+  })
+
+  it('sends the request shape the model and the cache depend on', async () => {
+    upsertPlaces(db, [place('p1')])
+    const seen: Anthropic.MessageCreateParamsNonStreaming[] = []
+    const inner = fakeClient()
+    const client: ScoreClient = {
+      create: (params) => { seen.push(params); return inner.create(params) },
+    }
+    await scorePlaces({ client, db })
+    expect(seen).toHaveLength(1)
+    const params = seen[0] as unknown as Record<string, any>
+    expect(params.model).toBe(MODEL)
+    expect('thinking' in params).toBe(false)
+    expect('tool_choice' in params).toBe(false)
+    expect(params.output_config.effort).toBe('low')
+    expect(params.output_config.format.type).toBe('json_schema')
+    expect(params.system[0].cache_control).toEqual({ type: 'ephemeral' })
+    expect(params.system[0].text).toBe(RUBRIC)
+    // Rubric in the user turn would defeat the cache on every call.
+    expect(JSON.stringify(params.messages)).not.toContain(RUBRIC)
   })
 })
