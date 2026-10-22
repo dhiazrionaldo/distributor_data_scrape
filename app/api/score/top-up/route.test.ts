@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { RATE_LIMIT } from '@/lib/zonasi/analis/contract'
+import { TOP_UP_LIMIT } from '@/lib/zonasi/score/contract'
 
 const ORIGINAL = process.env.ANTHROPIC_API_KEY
 
@@ -33,7 +35,7 @@ describe('POST /api/score/top-up', () => {
     }))
     const { POST } = await import('./route')
     let last: Response | null = null
-    for (let i = 0; i < 25; i++) last = await POST(post())
+    for (let i = 0; i < RATE_LIMIT.max + 1; i++) last = await POST(post())
     expect(last?.status).toBe(429)
   })
 
@@ -46,5 +48,25 @@ describe('POST /api/score/top-up', () => {
     const res = await POST(post())
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ scored: 3, failed: 1, remaining: 7 })
+  })
+
+  it('spends TOP_UP_LIMIT whatever the request body asks for', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-test'
+    const calls: Array<{ limit?: number; force?: boolean }> = []
+    vi.doMock('@/lib/zonasi/score/run', () => ({
+      scorePlaces: async (opts: { limit?: number; force?: boolean }) => {
+        calls.push(opts)
+        return { scored: 0, failed: 0, remaining: 0 }
+      },
+    }))
+    const { POST } = await import('./route')
+    await POST(new Request('http://localhost/api/score/top-up', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ limit: 9999, force: true }),
+    }))
+    expect(calls).toHaveLength(1)
+    expect(calls[0].limit).toBe(TOP_UP_LIMIT)
+    expect(calls[0].force).not.toBe(true)
   })
 })
