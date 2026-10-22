@@ -1,20 +1,33 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { listCustomers, listPlaces, listMatches, latestRun } from '@/lib/zonasi/db/repository'
+import { listCustomers, listPlaces, listMatches, latestRun, listPlaceScores } from '@/lib/zonasi/db/repository'
 import { markerStateOf, isCustomerState } from '@/lib/zonasi/matchState'
 import { originOf } from '@/lib/zonasi/origin'
 import { metresBetween } from '@/lib/zonasi/match/link'
 import { summarize } from './summarize'
 import type { Marker, UnplacedCustomer, ZonesPayload } from './summarize'
+import type { MarkerScore, PlaceScoreRow } from '@/lib/zonasi/score/contract'
 
 export { summarize } from './summarize'
 export type {
   Marker, AreaSummary, UnplacedCustomer, ZonesPayload,
 } from './summarize'
 
+function scoreOf(row: PlaceScoreRow | undefined): MarkerScore | null {
+  if (!row) return null
+  return {
+    businessType: row.businessType,
+    typeConfidence: row.typeConfidence,
+    visitScore: row.visitScore,
+    reason: row.reason,
+    scoredAt: row.scoredAt,
+  }
+}
+
 export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
   const customers = listCustomers(db)
   const places = listPlaces(db)
   const matches = listMatches(db)
+  const scores = listPlaceScores(db)
 
   const byPlace = new Map(matches.map((m) => [m.placeId, m]))
   const customerById = new Map(customers.map((c) => [c.id, c]))
@@ -66,6 +79,10 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       rawTypes: p.rawTypes,
       approximate: false,
       needsReview: state === 'customer-review',
+      // Trimmed to what the card reads. A place that became a customer keeps
+      // its row in the database but stops showing it: the card for a customer
+      // is about the customer, not about a guess at a shop's trade.
+      score: linked ? null : scoreOf(scores.get(p.placeId)),
     })
   }
 
@@ -108,6 +125,7 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       rawTypes: [],
       approximate: c.geocodeStatus !== 'exact',
       needsReview: false,
+      score: null,
     })
   }
 

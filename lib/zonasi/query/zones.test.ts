@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import {
   openDb, migrate, upsertCustomers, upsertPlaces, putMatch,
   setCustomerGeocode, listCustomers, setPlaceLocation, setCustomerLocation,
+  putPlaceScores,
 } from '@/lib/zonasi/db/repository'
 import { childrenOf } from '@/lib/zonasi/geo/areas'
 import { buildZonesPayload, summarize } from './zones'
@@ -144,7 +145,7 @@ describe('summarize', () => {
     customerCode: null, placeKind: null, address: null, phone: null, website: null,
     rating: null, ratingCount: null, rawTypes: [], approximate: false,
     needsReview: false, origin: 'scrape', state: 'prospect-none',
-    matchMetres: null, ...over,
+    matchMetres: null, score: null, ...over,
   })
 
   it('flags an area with prospects and no customers as whitespace', () => {
@@ -324,5 +325,28 @@ describe('marker origin, state and distance', () => {
     // needsReview alone leaves it unchanged: the needsReview assertion above
     // is the one that guards that revert, and this one guards the count.
     expect(payload.reviewCount).toBe(1)
+  })
+
+  it('carries a stored score onto the prospect marker, and nothing onto a customer', () => {
+    addPlaces(['p1'])
+    putPlaceScores(db, [{
+      placeId: 'p1', businessType: 'distributor', typeConfidence: 90,
+      visitScore: 77, reason: 'Nama menyebut distributor kaca.',
+      model: 'claude-opus-5-5', promptVersion: 1, inputHash: 'abc',
+      scoredAt: '2026-10-22T00:00:00.000Z',
+    }])
+
+    const payload = buildZonesPayload(db)
+    const marker = payload.markers.find((m) => m.placeId === 'p1')
+
+    expect(marker?.score).toEqual({
+      businessType: 'distributor',
+      typeConfidence: 90,
+      visitScore: 77,
+      reason: 'Nama menyebut distributor kaca.',
+      scoredAt: '2026-10-22T00:00:00.000Z',
+    })
+    // The hash and the model stay on the server: payload weight nobody reads.
+    expect(marker?.score).not.toHaveProperty('inputHash')
   })
 })

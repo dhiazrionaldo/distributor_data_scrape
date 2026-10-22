@@ -35,6 +35,7 @@ function marker(over: Partial<Marker> = {}): Marker {
     origin: 'scrape',
     state: 'prospect-none',
     matchMetres: null,
+    score: null,
     ...over,
   }
 }

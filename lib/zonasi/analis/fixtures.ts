@@ -34,6 +34,7 @@ export function makeMarker(patch: Partial<Marker> = {}): Marker {
     origin: 'scrape',
     state: 'prospect-none',
     matchMetres: null,
+    score: null,
     ...patch,
   }
 }

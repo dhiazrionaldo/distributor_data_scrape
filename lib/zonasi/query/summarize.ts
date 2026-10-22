@@ -13,6 +13,7 @@ import type { RunRow } from '@/lib/zonasi/db/repository'
 import type { AreaLevel, LocatedKind, PlaceKind, ProvinceCode } from '@/lib/zonasi/types'
 import type { Origin } from '@/lib/zonasi/origin'
 import type { MarkerState } from '@/lib/zonasi/matchState'
+import type { MarkerScore } from '@/lib/zonasi/score/contract'
 
 export interface Marker {
   id: string
@@ -50,6 +51,9 @@ export interface Marker {
   rawTypes: string[]
   approximate: boolean
   needsReview: boolean
+  /** The AI judgement, or null when this prospect has not been scored yet.
+   *  Always null on a customer marker: there is no scrape row to judge. */
+  score: MarkerScore | null
 }
 
 /**
