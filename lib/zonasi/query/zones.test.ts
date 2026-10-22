@@ -135,6 +135,61 @@ describe('buildZonesPayload', () => {
     expect(p.provinces.find((x) => x.code === JABAR)!.prospects).toBe(2)
     expect(p.provinces.find((x) => x.code === JKT)!.prospects).toBe(1)
   })
+
+  describe('score', () => {
+    const scoreRow = (placeId: string) => ({
+      placeId, businessType: 'distributor' as const, typeConfidence: 90,
+      visitScore: 77, reason: 'Nama menyebut distributor kaca.',
+      model: 'claude-opus-5-5', promptVersion: 1, inputHash: 'abc',
+      scoredAt: '2026-10-22T00:00:00.000Z',
+    })
+
+    it('carries a stored score onto the prospect marker', () => {
+      addPlaces(['p1'])
+      putPlaceScores(db, [scoreRow('p1')])
+
+      const marker = buildZonesPayload(db).markers.find((m) => m.placeId === 'p1')
+
+      // Strict equality on purpose: the hash and the model stay on the server,
+      // so any extra field here is payload weight nobody reads.
+      expect(marker?.score).toEqual({
+        businessType: 'distributor',
+        typeConfidence: 90,
+        visitScore: 77,
+        reason: 'Nama menyebut distributor kaca.',
+        scoredAt: '2026-10-22T00:00:00.000Z',
+      })
+    })
+
+    it('leaves score null on a prospect that has not been scored', () => {
+      addPlaces(['p1'])
+      const marker = buildZonesPayload(db).markers.find((m) => m.placeId === 'p1')
+      expect(marker?.kind).toBe('prospect')
+      expect(marker?.score).toBeNull()
+    })
+
+    it('hides the stored score of a place that has become a customer', () => {
+      upsertCustomers(db, [cust('C1')])
+      addPlaces(['p1'])
+      putPlaceScores(db, [scoreRow('p1')])
+      putMatch(db, {
+        placeId: 'p1', customerId: listCustomers(db)[0].id, score: 0.9, status: 'auto',
+      })
+
+      const marker = buildZonesPayload(db).markers.find((m) => m.placeId === 'p1')
+      expect(marker?.kind).toBe('customer')
+      expect(marker?.score).toBeNull()
+    })
+
+    it('leaves score null on a customer that has no scraped place', () => {
+      upsertCustomers(db, [cust('C1')])
+      setCustomerGeocode(db, 'C1', { lat: -6.1, lng: 106.7, status: 'exact' })
+
+      const marker = buildZonesPayload(db).markers[0]
+      expect(marker.source).toBe('customer')
+      expect(marker.score).toBeNull()
+    })
+  })
 })
 
 describe('summarize', () => {
@@ -325,28 +380,5 @@ describe('marker origin, state and distance', () => {
     // needsReview alone leaves it unchanged: the needsReview assertion above
     // is the one that guards that revert, and this one guards the count.
     expect(payload.reviewCount).toBe(1)
-  })
-
-  it('carries a stored score onto the prospect marker, and nothing onto a customer', () => {
-    addPlaces(['p1'])
-    putPlaceScores(db, [{
-      placeId: 'p1', businessType: 'distributor', typeConfidence: 90,
-      visitScore: 77, reason: 'Nama menyebut distributor kaca.',
-      model: 'claude-opus-5-5', promptVersion: 1, inputHash: 'abc',
-      scoredAt: '2026-10-22T00:00:00.000Z',
-    }])
-
-    const payload = buildZonesPayload(db)
-    const marker = payload.markers.find((m) => m.placeId === 'p1')
-
-    expect(marker?.score).toEqual({
-      businessType: 'distributor',
-      typeConfidence: 90,
-      visitScore: 77,
-      reason: 'Nama menyebut distributor kaca.',
-      scoredAt: '2026-10-22T00:00:00.000Z',
-    })
-    // The hash and the model stay on the server: payload weight nobody reads.
-    expect(marker?.score).not.toHaveProperty('inputHash')
   })
 })
