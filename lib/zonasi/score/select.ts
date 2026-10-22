@@ -24,6 +24,11 @@ export function selectStale(
     if (force) { out.push(input); continue }
     const row = scores.get(input.placeId)
     if (!row) { out.push(input); continue }
+    // A row from a rubric this build does not know about belongs to a
+    // deployment ahead of us. Re-scoring it would overwrite a better
+    // judgement with a worse one AND write the version back down, so the
+    // newer deployment re-scores it next run: a loop that bills both ends.
+    if (row.promptVersion > PROMPT_VERSION) continue
     if (row.promptVersion < PROMPT_VERSION) { out.push(input); continue }
     if (row.inputHash !== hashInput(input)) out.push(input)
   }

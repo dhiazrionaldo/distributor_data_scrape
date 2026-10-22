@@ -48,6 +48,19 @@ describe('selectStale', () => {
     expect(selectStale(all, new Map(), 2)).toHaveLength(2)
   })
 
+  it('skips a place scored by a newer prompt, even with a matching hash', () => {
+    const a = input('p1')
+    const newer = scored(a, { promptVersion: PROMPT_VERSION + 1 })
+    expect(selectStale([a], new Map([['p1', newer]]), 10)).toEqual([])
+  })
+
+  it('skips a place scored by a newer prompt even when its input has since changed', () => {
+    const before = input('p1')
+    const after = input('p1', 'KACA JAYA TEMPERED')
+    const newer = scored(before, { promptVersion: PROMPT_VERSION + 1 })
+    expect(selectStale([after], new Map([['p1', newer]]), 10)).toEqual([])
+  })
+
   it('selects everything when forced, fresh rows included', () => {
     const a = input('p1')
     expect(selectStale([a], new Map([['p1', scored(a)]]), 10, true)).toEqual([a])
