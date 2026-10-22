@@ -1,6 +1,6 @@
 'use client'
 import Logo from '@/public/market.svg'
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useSearchParams } from 'next/navigation'
 import { useZones, useZonasiState } from '@/lib/zonasi/client/useZones'
@@ -151,27 +151,39 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
     selectedMarkerId: selection?.kind === 'marker' ? selection.id : null,
   }
 
+  // Scores whatever is still unjudged, then re-reads the data, so the numbers
+  // the user sees after a Refresh include what this click just paid for.
+  // Ignored while one is already in flight: two overlapping top-ups can pick
+  // the same unjudged prospects and pay for the same judgement twice. A click
+  // during one still refreshes - only the paid call is guarded.
+  const toppingUp = useRef(false)
+
+  const refreshAll = useCallback(async () => {
+    if (!toppingUp.current) {
+      toppingUp.current = true
+      try {
+        // Bounded so a hung request cannot leave the button looking dead -
+        // the server scores at most one batch, so a minute is generous.
+        await fetch('/api/score/top-up', {
+          method: 'POST',
+          signal: AbortSignal.timeout(60_000),
+        })
+      } catch {
+        // Swallowed deliberately: a missing key (503), the rate limiter (429),
+        // an offline server or this timeout must never stop the refresh below,
+        // which is this button's real job and is free.
+      } finally {
+        toppingUp.current = false
+      }
+    }
+    await refresh()
+  }, [refresh])
+
   // The pane floats over the map, so it needs a visible way out; Escape alone
   // is not discoverable. Same one-step-up behaviour as the Escape handler.
   // Stable by identity, so ZonaMap's memo actually holds: an inline arrow here
   // would hand it a new prop on every render of this screen and re-render the
   // whole map for, say, the filter rail sliding open.
-  // Scores whatever is still unjudged, then re-reads the data, so the numbers
-  // the user sees after a Refresh include what this click just paid for.
-  //
-  // Every failure is swallowed deliberately. This button's real job - re-read
-  // the database - is free and always works; a missing API key (503), a rate
-  // limit (429) or an offline scorer must not take that away. fetch only
-  // rejects on a network error, and a non-2xx answer is simply not looked at.
-  const refreshAll = useCallback(async () => {
-    try {
-      await fetch('/api/score/top-up', { method: 'POST' })
-    } catch {
-      // ignored, see above
-    }
-    await refresh()
-  }, [refresh])
-
   const onSelectOnMap = useCallback((s: Selection | null) => {
     setReviewOpen(false)
     patch({ sel: s ? `${s.kind}:${s.id}` : null })
