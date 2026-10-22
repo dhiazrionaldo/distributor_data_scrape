@@ -6,6 +6,7 @@ import {
   startRun, finishRun, latestRun,
   markProvinceScraped, staleProvinces, ScrapeInProgressError,
   syncAreas, listAreas, setCustomerLocation, setPlaceLocation,
+  listPlaceScores, putPlaceScores, type PlaceInput,
 } from './repository'
 import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
 
@@ -219,5 +220,48 @@ describe('marker location', () => {
     const p = listPlaces(db)[0]
     expect(p.provinceCode).toBe(JKT)
     expect(p.located).toBe('none')
+  })
+})
+
+describe('place scores', () => {
+  const row = {
+    placeId: 'p1',
+    businessType: 'processor' as const,
+    typeConfidence: 82,
+    visitScore: 71,
+    reason: 'Nama menyebut tempered.',
+    model: 'claude-opus-5-5',
+    promptVersion: 1,
+    inputHash: 'abc',
+    scoredAt: '2026-10-22T00:00:00.000Z',
+  }
+
+  function place(placeId: string): PlaceInput {
+    return {
+      placeId, name: 'KACA TEMPERED JAYA', nameNorm: 'KACA TEMPERED JAYA',
+      address: 'JL TEST', city: 'BANDUNG', provinceCode: JABAR,
+      lat: -6.9, lng: 107.6, phone: null, website: null,
+      rating: null, ratingCount: null, rawTypes: [], kind: 'unknown',
+    }
+  }
+
+  it('round-trips a score', () => {
+    upsertPlaces(db, [place('p1')])
+    expect(putPlaceScores(db, [row])).toBe(1)
+    expect(listPlaceScores(db).get('p1')).toEqual(row)
+  })
+
+  it('replaces the score for a place that is scored again', () => {
+    upsertPlaces(db, [place('p1')])
+    putPlaceScores(db, [row])
+    putPlaceScores(db, [{ ...row, visitScore: 10, inputHash: 'def' }])
+    const stored = listPlaceScores(db).get('p1')
+    expect(stored?.visitScore).toBe(10)
+    expect(stored?.inputHash).toBe('def')
+    expect(listPlaceScores(db).size).toBe(1)
+  })
+
+  it('returns an empty map when nothing is scored', () => {
+    expect(listPlaceScores(db).size).toBe(0)
   })
 })

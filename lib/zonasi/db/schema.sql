@@ -96,3 +96,23 @@ CREATE TABLE IF NOT EXISTS place_edits (
   deleted    INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL
 );
+
+-- Written only by lib/zonasi/score, never by the scraper, for the same reason
+-- `matches` is its own table: a sweep rewrites `places` wholesale, and a
+-- judgement must outlive that.
+--
+-- `input_hash` is a hash of exactly the fields sent to the model, and
+-- `prompt_version` of the rubric that produced the numbers. Together they
+-- define staleness, which is what keeps a re-run from paying for work already
+-- done.
+CREATE TABLE IF NOT EXISTS place_scores (
+  place_id        TEXT PRIMARY KEY REFERENCES places(place_id) ON DELETE CASCADE,
+  business_type   TEXT NOT NULL,
+  type_confidence INTEGER NOT NULL,
+  visit_score     INTEGER NOT NULL,
+  reason          TEXT NOT NULL,
+  model           TEXT NOT NULL,
+  prompt_version  INTEGER NOT NULL,
+  input_hash      TEXT NOT NULL,
+  scored_at       TEXT NOT NULL
+);

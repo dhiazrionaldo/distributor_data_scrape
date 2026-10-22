@@ -8,6 +8,7 @@ import type {
 } from '@/lib/zonasi/types'
 import type { Located } from '@/lib/zonasi/geo/locate'
 import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
+import type { PlaceScoreRow, BusinessType } from '@/lib/zonasi/score/contract'
 import { readCustomerEdits, applyCustomerPatch, readPlaceEdits, applyPlacePatch } from './overlay'
 
 export class ScrapeInProgressError extends Error {
@@ -330,6 +331,47 @@ export function listMatches(db: DatabaseSync): MatchRow[] {
     status: String(r.status) as MatchStatus,
     decidedAt: (r.decided_at as string) ?? null,
   }))
+}
+
+export function listPlaceScores(db: DatabaseSync): Map<string, PlaceScoreRow> {
+  const rows = db.prepare('SELECT * FROM place_scores').all() as Record<string, unknown>[]
+  const out = new Map<string, PlaceScoreRow>()
+  for (const r of rows) {
+    out.set(String(r.place_id), {
+      placeId: String(r.place_id),
+      businessType: String(r.business_type) as BusinessType,
+      typeConfidence: Number(r.type_confidence),
+      visitScore: Number(r.visit_score),
+      reason: String(r.reason),
+      model: String(r.model),
+      promptVersion: Number(r.prompt_version),
+      inputHash: String(r.input_hash),
+      scoredAt: String(r.scored_at),
+    })
+  }
+  return out
+}
+
+export function putPlaceScores(db: DatabaseSync, rows: PlaceScoreRow[]): number {
+  const stmt = db.prepare(`
+    INSERT INTO place_scores
+      (place_id, business_type, type_confidence, visit_score, reason,
+       model, prompt_version, input_hash, scored_at)
+    VALUES (?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(place_id) DO UPDATE SET
+      business_type=excluded.business_type,
+      type_confidence=excluded.type_confidence,
+      visit_score=excluded.visit_score, reason=excluded.reason,
+      model=excluded.model, prompt_version=excluded.prompt_version,
+      input_hash=excluded.input_hash, scored_at=excluded.scored_at
+  `)
+  let n = 0
+  for (const r of rows) {
+    stmt.run(r.placeId, r.businessType, r.typeConfidence, r.visitScore, r.reason,
+             r.model, r.promptVersion, r.inputHash, r.scoredAt)
+    n++
+  }
+  return n
 }
 
 export function startRun(db: DatabaseSync): number {
