@@ -21,6 +21,8 @@ export interface ScoreClient {
 
 export interface ScoreRunResult {
   scored: number
+  /** Counts both entries the parser refused and whole batches the API
+   *  rejected, so a high number does not by itself mean the API was down. */
   failed: number
   /** Still stale when the run stopped â€” what a next pass would pick up. */
   remaining: number
@@ -113,9 +115,15 @@ export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult
       scored += rows.length
       // An answer short of the batch is a partial failure, not a silent pass.
       failed += batch.length - rows.length
-    } catch {
-      // Counted, not thrown: one bad batch must not discard the batches
-      // already written. The error itself is not kept, only that it failed.
+    } catch (err) {
+      // Logged, not thrown: one bad batch must not discard the batches
+      // already written. This is the only record of WHY a batch failed —
+      // a bad key, a 400 on the request shape, a rate limit — so without
+      // it an operator sees a count and no cause.
+      console.error(
+        `[score] batch of ${batch.length} failed:`,
+        err instanceof Error ? err.message : String(err),
+      )
       failed += batch.length
     }
     opts.onBatch?.(Math.min(i + BATCH_SIZE, todo.length), todo.length)

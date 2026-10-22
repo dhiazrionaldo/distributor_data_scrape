@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { DatabaseSync } from 'node:sqlite'
 import type Anthropic from '@anthropic-ai/sdk'
 import { openDb, migrate, upsertPlaces, putMatch, upsertCustomers, listCustomers, listPlaceScores } from '@/lib/zonasi/db/repository'
@@ -82,9 +82,16 @@ describe('scorePlaces', () => {
 
   it('keeps a failed batch out of the database and counts it', async () => {
     upsertPlaces(db, [place('p1')])
-    const result = await scorePlaces({ client: fakeClient({ fail: true }), db })
-    expect(result).toEqual({ scored: 0, failed: 1, remaining: 1 })
-    expect(listPlaceScores(db).size).toBe(0)
+    // Silenced so the expected log is not noise; asserted so the log is pinned.
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await scorePlaces({ client: fakeClient({ fail: true }), db })
+      expect(result).toEqual({ scored: 0, failed: 1, remaining: 1 })
+      expect(listPlaceScores(db).size).toBe(0)
+      expect(log).toHaveBeenCalledWith('[score] batch of 1 failed:', 'boom')
+    } finally {
+      log.mockRestore()
+    }
   })
 
   it('skips a place that is already a confirmed customer', async () => {
