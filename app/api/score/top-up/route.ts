@@ -16,6 +16,20 @@ export const dynamic = 'force-dynamic'
 
 const rateState = newRateState()
 
+/**
+ * One top-up at a time in this process.
+ *
+ * The browser's own guard cannot do this: when its request times out it stops
+ * waiting, but the scoring it started keeps running and keeps paying. Without
+ * this, the next click selects the same unjudged prospects and buys the same
+ * judgement a second time.
+ *
+ * Per process, not per deployment - two server instances would still overlap.
+ * That is the scrape lock's problem too (`scrape_runs`), and it is not worth a
+ * database round trip for a button that spends one batch.
+ */
+let inFlight = false
+
 export async function POST(request: Request): Promise<Response> {
   if (!process.env.ANTHROPIC_API_KEY) {
     return Response.json(
@@ -31,9 +45,16 @@ export async function POST(request: Request): Promise<Response> {
     )
   }
 
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-
+  if (inFlight) {
+    return Response.json(
+      { error: 'Penilaian sedang berjalan.' },
+      { status: 409 },
+    )
+  }
+  inFlight = true
   try {
+    // Built inside the try so a constructor that throws still releases the flag.
+    const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
     // The limit is fixed server-side and the body is never read: the caller
     // must not be able to choose how much this endpoint spends.
     const result = await scorePlaces({
@@ -47,5 +68,7 @@ export async function POST(request: Request): Promise<Response> {
       { error: err instanceof Error ? err.message : String(err) },
       { status: 500 },
     )
+  } finally {
+    inFlight = false
   }
 }

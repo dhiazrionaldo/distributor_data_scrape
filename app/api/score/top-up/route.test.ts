@@ -69,4 +69,25 @@ describe('POST /api/score/top-up', () => {
     expect(calls[0].limit).toBe(TOP_UP_LIMIT)
     expect(calls[0].force).not.toBe(true)
   })
+
+  it('refuses a second top-up while one is still scoring', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-test'
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const scorePlaces = vi.fn(async () => {
+      await gate
+      return { scored: 1, failed: 0, remaining: 0 }
+    })
+    vi.doMock('@/lib/zonasi/score/run', () => ({ scorePlaces }))
+    const { POST } = await import('./route')
+    const first = POST(post())
+    const second = await POST(post())
+    release()
+    const firstRes = await first
+    expect(second.status).toBe(409)
+    expect(firstRes.status).toBe(200)
+    expect(scorePlaces).toHaveBeenCalledTimes(1)
+    // The flag is released afterwards, or one failure would lock the button out.
+    expect((await POST(post())).status).toBe(200)
+  })
 })
