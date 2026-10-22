@@ -3,6 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import type Anthropic from '@anthropic-ai/sdk'
 import { openDb, migrate, upsertPlaces, putMatch, upsertCustomers, listCustomers, listPlaceScores } from '@/lib/zonasi/db/repository'
 import type { PlaceInput } from '@/lib/zonasi/db/repository'
+import { deleteCustomer } from '@/lib/zonasi/manage/records'
 import { MODEL } from './contract'
 import { RUBRIC } from './prompt'
 import { scorePlaces, type ScoreClient } from './run'
@@ -118,7 +119,23 @@ describe('scorePlaces', () => {
     expect(listPlaceScores(db).has('p1')).toBe(false)
   })
 
-  it('scores a place whose matched customer no longer exists', async () => {
+  it('scores a place whose matched customer was deleted in /manage', async () => {
+    upsertPlaces(db, [place('p1')])
+    upsertCustomers(db, [{
+      code: 'C1', title: 'PT', name: 'PT KACA', nameNorm: 'PT KACA',
+      addr1: null, addr2: null, addr3: null, city: 'BANDUNG',
+      provinceCode: 'jawa-barat', postal: null, phone: null,
+    }])
+    putMatch(db, { placeId: 'p1', customerId: listCustomers(db)[0].id, score: 1, status: 'confirmed' })
+    // The state production reaches: a tombstone hides the row from
+    // listCustomers while the match still points at it.
+    deleteCustomer(db, 'C1')
+    expect(listCustomers(db)).toHaveLength(0)
+    const result = await scorePlaces({ client: fakeClient(), db })
+    expect(result.scored).toBe(1)
+  })
+
+  it('scores a place whose matched customer row is gone outright', async () => {
     upsertPlaces(db, [place('p1')])
     upsertCustomers(db, [{
       code: 'C1', title: 'PT', name: 'PT KACA', nameNorm: 'PT KACA',
@@ -153,6 +170,10 @@ describe('scorePlaces', () => {
     expect(params.system[0].cache_control).toEqual({ type: 'ephemeral' })
     expect(params.system[0].text).toBe(RUBRIC)
     // Rubric in the user turn would defeat the cache on every call.
-    expect(JSON.stringify(params.messages)).not.toContain(RUBRIC)
+    // JSON.stringify escapes the rubric's newlines, so comparing against the
+    // raw template literal can never fail. Strip the quotes off the encoded
+    // form and look for THAT.
+    const encodedRubric = JSON.stringify(RUBRIC).slice(1, -1)
+    expect(JSON.stringify(params.messages)).not.toContain(encodedRubric)
   })
 })
