@@ -9,6 +9,8 @@ import { searchText } from './placesClient'
 import { glassRelevance } from './relevance'
 import { findMatch } from '@/lib/zonasi/match/link'
 import type { ProvinceCode } from '@/lib/zonasi/types'
+import Anthropic from '@anthropic-ai/sdk'
+import { scorePlaces, type ScoreClient } from '@/lib/zonasi/score/run'
 
 export interface ScrapeOptions {
   dryRun?: boolean
@@ -19,6 +21,9 @@ export interface ScrapeOptions {
   apiKey?: string
   /** Backoff base for the Places client. Tests pass 0. */
   retryDelayMs?: number
+  /** Judges the places this sweep found. Tests pass a fake; production builds
+   *  one from ANTHROPIC_API_KEY. Absent and unkeyed means no scoring. */
+  scoreClient?: ScoreClient
 }
 
 export interface ScrapeResult {
@@ -72,6 +77,7 @@ export async function runScrape(
   const runId = startRun(db)
   let requestsUsed = 0
   let placesFound = 0
+  const scoredIds = new Set<string>()
   let matched = 0
   let review = 0
   let status: ScrapeResult['status'] = 'ok'
@@ -121,6 +127,7 @@ export async function runScrape(
         placesFound += places.length
 
         for (const p of places) {
+          scoredIds.add(p.placeId)
           // Geometry decides the province, not the query that found the place.
           // Recorded even for an already-decided match: a location is a fact,
           // not a judgement.
@@ -152,8 +159,35 @@ export async function runScrape(
     errorMessage = err instanceof Error ? err.message : String(err)
   }
 
+  // Outside the try above on purpose: a scoring failure is not a scrape
+  // failure, and must not turn an 'ok' sweep into 'partial'.
+  if (placesFound > 0) {
+    const client = opts.scoreClient ?? defaultScoreClient()
+    if (client) {
+      try {
+        await scorePlaces({
+          client,
+          db,
+          // Everything this sweep touched; the cap is the sweep's own size.
+          limit: Number.MAX_SAFE_INTEGER,
+          only: scoredIds,
+        })
+      } catch {
+        // Already swallowed per batch inside scorePlaces; this guards the
+        // call itself (a bad key, a constructor throw).
+      }
+    }
+  }
+
   // Always runs, so a crashed scrape never wedges the lock into permanent 409s.
   finishRun(db, runId, { status, requestsUsed, placesFound, error: errorMessage })
 
   return { ...base, requestsUsed, placesFound, matched, review, status, error: errorMessage }
+}
+
+/** Built here rather than at module load, so a scrape on a machine with no
+ *  Anthropic key does not construct a client it will never use. */
+function defaultScoreClient(): ScoreClient | null {
+  if (!process.env.ANTHROPIC_API_KEY) return null
+  return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY }).messages
 }

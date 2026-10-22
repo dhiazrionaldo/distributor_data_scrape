@@ -161,4 +161,26 @@ describe('real run', () => {
     })
     expect(second.status).toBe('ok')
   })
+
+  it('scores the places a sweep found, and a scoring failure does not fail the sweep', async () => {
+    stubPlaces(['KACA JAYA'])
+    let asked = 0
+    const scoreClient = {
+      async create() {
+        asked++
+        throw new Error('scoring is down')
+      },
+    }
+
+    const result = await runScrape(db, {
+      dryRun: false,
+      provinceCodes: [JKT],
+      apiKey: 'k',
+      retryDelayMs: 0,
+      scoreClient,
+    })
+
+    expect(asked).toBeGreaterThan(0)
+    expect(result.status).toBe('ok')
+  })
 })
