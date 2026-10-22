@@ -19,6 +19,13 @@ const df = new Intl.DateTimeFormat('id-ID', {
   day: 'numeric', month: 'short', year: 'numeric',
 })
 
+/** An unparseable timestamp must not take the card down with it: Intl throws
+ *  a RangeError on an Invalid Date rather than returning a bad string. */
+function scoredOn(iso: string): string | null {
+  const at = new Date(iso)
+  return Number.isNaN(at.getTime()) ? null : df.format(at)
+}
+
 export function ProspectScore({ score }: { score: MarkerScore | null }) {
   if (!score) {
     // No spinner: nothing is running on this user's behalf at this moment.
@@ -26,6 +33,8 @@ export function ProspectScore({ score }: { score: MarkerScore | null }) {
       <p className="mb-4 text-[11px] text-muted-foreground">Belum dinilai AI.</p>
     )
   }
+
+  const date = scoredOn(score.scoredAt)
 
   return (
     <section
@@ -69,10 +78,10 @@ export function ProspectScore({ score }: { score: MarkerScore | null }) {
         />
       </div>
 
-      <p className="text-[12px] leading-relaxed">{score.reason}</p>
+      <p className="break-words text-[12px] leading-relaxed">{score.reason}</p>
 
       <p className="mt-2 text-[11px] text-muted-foreground">
-        Penilaian AI · {df.format(new Date(score.scoredAt))} · bukan hasil verifikasi lapangan
+        Penilaian AI{date ? ` · ${date}` : ''} · bukan hasil verifikasi lapangan
       </p>
     </section>
   )
