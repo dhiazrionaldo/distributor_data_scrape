@@ -239,6 +239,32 @@ lookup** (~$3.90 for 121 customers rather than ~$0.60) and reports no
 precision grade, so every hit is recorded as `approximate` and renders as a
 hollow ring. It is opt-in for that reason — never a silent fallback.
 
+## Scoring prospects
+
+`npm run score` asks Claude to judge every unjudged prospect: what kind of
+business it is, how confident that is, and how worth a visit it is. Results
+land in `place_scores` and show in the prospect's detail card.
+
+- Needs `ANTHROPIC_API_KEY` in `.env`. Without it the script exits and the
+  cards read "Belum dinilai AI."
+- Roughly $4-5 for a full pass over the ~2,300 prospects, at Opus 5.5 rates.
+- Incremental: a prospect already judged with the current rubric costs nothing
+  on a re-run. `--force` overrides that.
+- `--province=<code>` narrows the pass; `--limit <n>` stops it short. A bad
+  `--limit` or an unrecognised argument is refused before anything is spent.
+
+Two other things score prospects, both incremental in the same way: the tail of
+a Pindai sweep judges the places that sweep found, and the green Refresh button
+tops up one batch of 25 per click.
+
+A Pindai sweep now holds its run lock for the scoring time as well as the sweep
+time, so the window in which a second sweep gets a 409 is longer than it used
+to be. That is expected, not a stuck lock.
+
+Changing the rubric in `lib/zonasi/score/prompt.ts` means bumping
+`PROMPT_VERSION` in `lib/zonasi/score/contract.ts` — otherwise every stored row
+keeps its old numbers forever.
+
 ## Known limitations
 
 - **`kind` is a heuristic.** Distributor versus retail is inferred from the
@@ -283,3 +309,25 @@ deleting if the data matters.
   `docs/superpowers/plans/2026-08-27-drill-down.md`
 - Brand guidelines: `docs/brand-guidelines.md`
 - Component specs: `docs/design-specs.md`
+# Marketing visits (SELECT-only MySQL)
+
+Set `MYSQL_HOST`, `MYSQL_PORT` (default 3306), `MYSQL_USER`, and
+`MYSQL_PASSWORD` in `.env`. Use an account with SELECT permissions only.
+The reader runs one SELECT joining the visit table to the regency table;
+it never sends SET, INSERT, UPDATE, DELETE, or schema changes to MySQL.
+
+Run `npm run import:visits -- --dry-run` to validate records and produce a
+timestamped issue CSV in `data/`. The local database is opened read-only
+for this preview. Run `npm run import:visits` to import into `data/zonasi.db`,
+or add `--db <path>` to choose another local database. Back up the local
+database before importing. Writes are atomic and repeatable by MT code.
+
+Valid GPS becomes an exact marketing visit marker. Invalid/conflicting GPS
+is stored without coordinates and listed in the map sidebar; suspected ERP
+duplicates are held in the CSV. Competing scraped-place links choose the
+nearest visit, with MT code breaking exact distance ties. Human decisions
+and existing ERP links are preserved. The map's source filters distinguish
+ERP, Marketing Visits, and Scraping; linked details also show scrape overlap.
+Visits retain the existing customer classification. No automatic sync or
+paid geocoding is performed; rerun the command to refresh the source data.
+

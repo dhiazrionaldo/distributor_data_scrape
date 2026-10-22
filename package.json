@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
     "recheck": "tsx --env-file-if-exists=.env scripts/recheck-places.ts",
+    "score": "tsx --env-file-if-exists=.env scripts/score-places.ts",
     "import:visits": "tsx --env-file-if-exists=.env scripts/import-visits.ts",
     "build:geo": "tsx --env-file-if-exists=.env scripts/build-geo.ts"
   },
