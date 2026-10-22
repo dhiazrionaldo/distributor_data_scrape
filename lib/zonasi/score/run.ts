@@ -1,0 +1,125 @@
+import type { DatabaseSync } from 'node:sqlite'
+import type Anthropic from '@anthropic-ai/sdk'
+import {
+  listPlaces, listMatches, listPlaceScores, putPlaceScores,
+} from '@/lib/zonasi/db/repository'
+import { markerStateOf, isCustomerState } from '@/lib/zonasi/matchState'
+import { toScoreInput, hashInput } from './input'
+import { selectStale } from './select'
+import { RUBRIC, SCORE_SCHEMA, buildUserText } from './prompt'
+import { parseScores } from './parse'
+import {
+  MODEL, MAX_TOKENS, BATCH_SIZE, TOP_UP_LIMIT, PROMPT_VERSION,
+  type PlaceScoreRow, type ScoreInput,
+} from './contract'
+
+/** Structurally satisfied by `client.messages`. Keeps the network out of every
+ *  test but this module's, exactly as `AgentClient` does in analis/agent.ts. */
+export interface ScoreClient {
+  create(params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message>
+}
+
+export interface ScoreRunResult {
+  scored: number
+  failed: number
+  /** Still stale when the run stopped — what a next pass would pick up. */
+  remaining: number
+}
+
+export interface ScoreRunOptions {
+  client: ScoreClient
+  db: DatabaseSync
+  /** Default TOP_UP_LIMIT. The script raises it; the scrape tail sets its own. */
+  limit?: number
+  /** Restrict to these place ids — the scrape tail passes the run's places. */
+  only?: ReadonlySet<string>
+  /** Re-score rows that are not stale. For a rubric change mid-version. */
+  force?: boolean
+  onBatch?: (done: number, total: number) => void
+}
+
+function textOf(message: Anthropic.Message): string {
+  return message.content
+    .map((b) => (b.type === 'text' ? b.text : ''))
+    .join('')
+}
+
+/**
+ * Judge the prospects that need it, in batches, writing each batch as it
+ * lands.
+ *
+ * Written per batch rather than at the end so a failure half way through a
+ * national pass keeps the half already paid for — the same stance runScrape
+ * takes on partial results.
+ */
+export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult> {
+  const { client, db, only, force = false } = opts
+  const limit = opts.limit ?? TOP_UP_LIMIT
+
+  const matches = new Map(listMatches(db).map((m) => [m.placeId, m]))
+  const places = listPlaces(db)
+  // Spread, not `.values().map()`: iterator helpers are not in this project's
+  // lib target.
+  const customerIds = new Set([...matches.values()].map((m) => m.customerId))
+
+  const candidates: ScoreInput[] = []
+  for (const p of places) {
+    if (only && !only.has(p.placeId)) continue
+    // A place the map already draws as a customer is not a prospect, and
+    // judging it would be money spent on an answer nobody reads. Asked of
+    // matchState, never re-derived here: the repo keeps one rule for this.
+    const state = markerStateOf(matches.get(p.placeId), (id) => customerIds.has(id))
+    if (isCustomerState(state)) continue
+    candidates.push(toScoreInput(p))
+  }
+
+  const scores = listPlaceScores(db)
+  const staleAll = selectStale(candidates, scores, Number.MAX_SAFE_INTEGER, force)
+  const todo = staleAll.slice(0, limit)
+
+  let scored = 0
+  let failed = 0
+  const scoredAt = new Date().toISOString()
+
+  for (let i = 0; i < todo.length; i += BATCH_SIZE) {
+    const batch = todo.slice(i, i + BATCH_SIZE)
+    try {
+      const message = await client.create({
+        model: MODEL,
+        max_tokens: MAX_TOKENS,
+        // No `thinking`: always on for this model, and any explicit value 400s.
+        output_config: {
+          effort: 'low',
+          format: { type: 'json_schema', schema: SCORE_SCHEMA },
+        },
+        system: [{
+          type: 'text',
+          text: RUBRIC,
+          cache_control: { type: 'ephemeral' },
+        }],
+        messages: [{ role: 'user', content: buildUserText(batch) }],
+      })
+
+      const parsed = parseScores(textOf(message), batch)
+      const byId = new Map(batch.map((b) => [b.placeId, b]))
+      const rows: PlaceScoreRow[] = parsed.map((s) => ({
+        ...s,
+        model: MODEL,
+        promptVersion: PROMPT_VERSION,
+        inputHash: hashInput(byId.get(s.placeId)!),
+        scoredAt,
+      }))
+      putPlaceScores(db, rows)
+      scored += rows.length
+      // An answer short of the batch is a partial failure, not a silent pass.
+      failed += batch.length - rows.length
+    } catch {
+      // Counted, not thrown: one bad batch must not discard the batches
+      // already written. The error itself is not kept, only that it failed.
+      failed += batch.length
+    }
+    opts.onBatch?.(Math.min(i + BATCH_SIZE, todo.length), todo.length)
+  }
+
+  return { scored, failed, remaining: staleAll.length - scored }
+}
