@@ -162,9 +162,9 @@ export async function runScrape(
   // Outside the try above on purpose: a scoring failure is not a scrape
   // failure, and must not turn an 'ok' sweep into 'partial'.
   if (placesFound > 0) {
-    const client = opts.scoreClient ?? defaultScoreClient()
-    if (client) {
-      try {
+    try {
+      const client = opts.scoreClient ?? defaultScoreClient()
+      if (client) {
         await scorePlaces({
           client,
           db,
@@ -172,10 +172,11 @@ export async function runScrape(
           limit: Number.MAX_SAFE_INTEGER,
           only: scoredIds,
         })
-      } catch {
-        // Already swallowed per batch inside scorePlaces; this guards the
-        // call itself (a bad key, a constructor throw).
       }
+    } catch {
+      // Already swallowed per batch inside scorePlaces; this guards the
+      // calls around it (a bad key, a constructor throw), so nothing here
+      // can skip finishRun below.
     }
   }
 

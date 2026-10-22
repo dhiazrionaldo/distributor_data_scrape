@@ -3,7 +3,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 const ORIGINAL = process.env.ANTHROPIC_API_KEY
 
 beforeEach(() => { vi.resetModules() })
-afterEach(() => { process.env.ANTHROPIC_API_KEY = ORIGINAL })
+afterEach(() => {
+  if (ORIGINAL === undefined) delete process.env.ANTHROPIC_API_KEY
+  else process.env.ANTHROPIC_API_KEY = ORIGINAL
+})
 
 function post(body: unknown): Request {
   return new Request('http://localhost/api/analis', {
