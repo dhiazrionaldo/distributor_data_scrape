@@ -47,17 +47,13 @@ function textOf(message: Anthropic.Message): string {
 }
 
 /**
- * Judge the prospects that need it, in batches, writing each batch as it
- * lands.
- *
- * Written per batch rather than at the end so a failure half way through a
- * national pass keeps the half already paid for — the same stance runScrape
- * takes on partial results.
+ * The prospects a pass would judge, before any limit. One function for both
+ * scorePlaces and countStale, so the number an operator is shown before
+ * paying can never differ from what the run then does.
  */
-export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult> {
-  const { client, db, only, force = false } = opts
-  const limit = opts.limit ?? TOP_UP_LIMIT
-
+function staleCandidates(
+  db: DatabaseSync, only: ReadonlySet<string> | undefined, force: boolean,
+): ScoreInput[] {
   const matches = new Map(listMatches(db).map((m) => [m.placeId, m]))
   const places = listPlaces(db)
   // Spread, not `.values().map()`: iterator helpers are not in this project's
@@ -80,7 +76,29 @@ export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult
   }
 
   const scores = listPlaceScores(db)
-  const staleAll = selectStale(candidates, scores, Number.MAX_SAFE_INTEGER, force)
+  return selectStale(candidates, scores, Number.MAX_SAFE_INTEGER, force)
+}
+
+/** How many prospects a pass with these options would judge. Costs nothing. */
+export function countStale(
+  db: DatabaseSync, opts: { only?: ReadonlySet<string>; force?: boolean } = {},
+): number {
+  return staleCandidates(db, opts.only, opts.force ?? false).length
+}
+
+/**
+ * Judge the prospects that need it, in batches, writing each batch as it
+ * lands.
+ *
+ * Written per batch rather than at the end so a failure half way through a
+ * national pass keeps the half already paid for — the same stance runScrape
+ * takes on partial results.
+ */
+export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult> {
+  const { client, db, only, force = false } = opts
+  const limit = opts.limit ?? TOP_UP_LIMIT
+
+  const staleAll = staleCandidates(db, only, force)
   const todo = staleAll.slice(0, limit)
 
   let scored = 0

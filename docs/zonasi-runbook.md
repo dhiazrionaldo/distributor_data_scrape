@@ -249,9 +249,14 @@ land in `place_scores` and show in the prospect's detail card.
   cards read "Belum dinilai AI."
 - Roughly $4-5 for a full pass over the ~2,300 prospects, at Opus 5.5 rates.
 - Incremental: a prospect already judged with the current rubric costs nothing
-  on a re-run. `--force` overrides that.
+  on a re-run. `--force` overrides that, and pays full price again for
+  prospects that are already judged.
 - `--province=<code>` narrows the pass; `--limit <n>` stops it short. A bad
   `--limit` or an unrecognised argument is refused before anything is spent.
+- Before spending, it prints how many prospects it will judge and the rough
+  cost. A pass nothing narrows (no `--limit`, no `--province`) and any
+  `--force` run is refused unless `--yes` is added. Note `npm run score --limit 5`
+  without the `--` is swallowed by npm and becomes a bare run, hence the refusal.
 
 Two other things score prospects, both incremental in the same way: the tail of
 a Pindai sweep judges the places that sweep found, and the green Refresh button

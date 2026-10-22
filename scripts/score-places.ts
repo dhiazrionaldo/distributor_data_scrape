@@ -5,16 +5,22 @@
  *   npm run score -- --province=jawa-barat
  *   npm run score -- --limit 100        stop after 100
  *   npm run score -- --force            re-score rows that are not stale
+ *   npm run score -- --yes              confirm a pass nothing narrows
  *
  * Exists because the Refresh button scores one batch per click: the 2,315
  * prospects already in the database would otherwise take 93 clicks.
  *
  * Costs real money — roughly $4-5 for a full pass at Opus 5.5 rates. It spends
- * nothing on a prospect that is already judged.
+ * nothing on a prospect that is already judged — except under --force, which
+ * pays full price again for prospects that are already judged.
+ *
+ * A pass that nothing narrows (no --limit, no --province, or any --force) is
+ * refused without --yes. `npm run score --limit 5` (no `--`) makes npm swallow
+ * the flag, and this script then sees no arguments at all.
  */
 import Anthropic from '@anthropic-ai/sdk'
 import { openDb, migrate, listPlaces } from '@/lib/zonasi/db/repository'
-import { scorePlaces } from '@/lib/zonasi/score/run'
+import { scorePlaces, countStale } from '@/lib/zonasi/score/run'
 
 const nf = new Intl.NumberFormat('id-ID')
 
@@ -26,6 +32,7 @@ function fail(message: string): void {
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
   const force = args.includes('--force')
+  const yes = args.includes('--yes')
   const provinceArg = args.find((a) => a.startsWith('--province='))
   const province = provinceArg ? provinceArg.slice('--province='.length) : null
   const limitIdx = args.indexOf('--limit')
@@ -36,10 +43,10 @@ async function main(): Promise<void> {
   const consumed = new Set<number>()
   if (limitIdx >= 0) consumed.add(limitIdx + 1)
   const unknown = args.filter((a, i) =>
-    !consumed.has(i) && a !== '--force' && a !== '--limit' && !a.startsWith('--province='))
+    !consumed.has(i) && a !== '--force' && a !== '--yes' && a !== '--limit' && !a.startsWith('--province='))
   if (unknown.length) {
     fail(`Argumen tidak dikenal: ${unknown.join(' ')}. ` +
-         'Yang tersedia: --province=<kode>, --limit <n>, --force. Tidak ada yang dinilai.')
+         'Yang tersedia: --province=<kode>, --limit <n>, --force, --yes. Tidak ada yang dinilai.')
     return
   }
   if (provinceArg && !province) {
@@ -74,6 +81,27 @@ async function main(): Promise<void> {
 
   if (only && only.size === 0) {
     fail(`Tidak ada tempat di provinsi "${province}".`)
+    return
+  }
+
+  const stale = countStale(db, { only, force })
+  const n = Math.min(stale, limit)
+  // Per-prospect rates from the ~$4-5 per 2,315 full pass.
+  console.log(`akan menilai ${nf.format(n)} prospek — perkiraan ` +
+              `$${(n * 0.0017).toFixed(2)}-${(n * 0.0022).toFixed(2)}`)
+
+  // Narrowed means --limit, or --province without --force. --force pays again
+  // for judged rows, so even a narrowed forced pass needs the explicit yes.
+  const narrowed = !force && (limitIdx >= 0 || province !== null)
+  if (n > 0 && !narrowed && !yes) {
+    fail(force
+      ? 'Tidak dijalankan: --force menilai ulang dan membayar penuh lagi. Tambahkan --yes untuk melanjutkan.'
+      : 'Tidak dijalankan: tidak ada --limit atau --province yang membatasi. ' +
+        'Tambahkan --yes untuk menilai semuanya, atau --limit <n> / --province=<kode> untuk membatasi.')
+    return
+  }
+  if (n === 0) {
+    console.log('selesai — tidak ada yang perlu dinilai.')
     return
   }
 
