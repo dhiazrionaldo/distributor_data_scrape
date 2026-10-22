@@ -1,6 +1,7 @@
 'use client'
 
 import { MapsLink } from './MapsLink'
+import { ProspectScore } from './ProspectScore'
 import type { Marker, AreaSummary } from '@/lib/zonasi/query/summarize'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import type { Area } from '@/lib/zonasi/types'
@@ -89,6 +90,9 @@ function MarkerDetail({ marker }: { marker: Marker }) {
       <div className="mb-3">
         <p className="text-[12px] text-muted-foreground">
           {ORIGIN_LABEL[marker.origin]}
+          {marker.placeId !== null && marker.origin !== 'scrape' && (
+            <> · juga ditemukan melalui scraping</>
+          )}
           {/* `!== null`, not truthiness: 0 m is a real distance for a
               co-located place and customer, and a truthy test would hide
               exactly the closest, most certain matches. */}
@@ -102,6 +106,11 @@ function MarkerDetail({ marker }: { marker: Marker }) {
           <p className="text-[12px] text-muted-foreground">{STATE_LABEL[marker.state]}</p>
         )}
       </div>
+
+      {/* Prospects only: a customer card is about the customer, and there is
+          no scrape row behind it to judge. Kept apart from the keyword guess
+          in the "Perkiraan sistem" field below — two sources, never merged. */}
+      {!isCustomer && <ProspectScore score={marker.score} />}
 
       {marker.needsReview && (
         <p className="mb-3 text-[11px]" style={{ color: 'var(--color-warning)' }}>
@@ -135,7 +144,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
         }
       />
       <Field
-        label="Jenis"
+        label="Perkiraan sistem"
         value={
           marker.placeKind && marker.placeKind !== 'unknown'
             ? `Perkiraan: ${{ distributor: 'distributor', processor: 'prosesor', retail: 'toko' }[marker.placeKind]}`
