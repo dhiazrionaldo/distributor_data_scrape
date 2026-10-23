@@ -21,7 +21,9 @@ const df = new Intl.DateTimeFormat('id-ID', {
 
 /** An unparseable timestamp must not take the card down with it: Intl throws
  *  a RangeError on an Invalid Date rather than returning a bad string. */
-function scoredOn(iso: string): string | null {
+export function scoredOn(iso: string | null | undefined): string | null {
+  // new Date(null) is the valid epoch, which would print "1 Jan 1970".
+  if (!iso) return null
   const at = new Date(iso)
   return Number.isNaN(at.getTime()) ? null : df.format(at)
 }
