@@ -40,6 +40,9 @@ export interface ScoreRunOptions {
   onBatch?: (done: number, total: number) => void
 }
 
+/** Consecutive batches that store nothing before a run gives up. */
+const MAX_EMPTY_BATCHES = 3
+
 function textOf(message: Anthropic.Message): string {
   return message.content
     .map((b) => (b.type === 'text' ? b.text : ''))
@@ -105,8 +108,10 @@ export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult
   let failed = 0
   const scoredAt = new Date().toISOString()
 
+  let zeroStreak = 0
   for (let i = 0; i < todo.length; i += BATCH_SIZE) {
     const batch = todo.slice(i, i + BATCH_SIZE)
+    let batchScored = 0
     try {
       const message = await client.create({
         model: MODEL,
@@ -133,10 +138,30 @@ export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult
         inputHash: hashInput(byId.get(s.placeId)!),
         scoredAt,
       }))
-      putPlaceScores(db, rows)
-      scored += rows.length
+      // A reply short of the batch was billed all the same, and takes the
+      // success path silently: a truncation at max_tokens (thinking is billed
+      // under that ceiling), a refusal (this model answers 200 for those) and
+      // a renamed field all land here. stop_reason is what tells them apart.
+      if (rows.length < batch.length) {
+        console.error(
+          `[score] batch of ${batch.length} yielded ${rows.length} usable ` +
+          `scores (stop_reason: ${message.stop_reason ?? 'unknown'})`,
+        )
+      }
+      // Its own try: a local write error is not an API failure, and must not
+      // be reported as one while the run keeps paying.
+      try {
+        putPlaceScores(db, rows)
+        batchScored = rows.length
+      } catch (err) {
+        console.error(
+          `[score] write failed for ${rows.length} scores:`,
+          err instanceof Error ? err.message : String(err),
+        )
+      }
+      scored += batchScored
       // An answer short of the batch is a partial failure, not a silent pass.
-      failed += batch.length - rows.length
+      failed += batch.length - batchScored
     } catch (err) {
       // Logged, not thrown: one bad batch must not discard the batches
       // already written. This is the only record of WHY a batch failed —
@@ -149,6 +174,19 @@ export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult
       failed += batch.length
     }
     opts.onBatch?.(Math.min(i + BATCH_SIZE, todo.length), todo.length)
+
+    // Three billed batches in a row that stored nothing is a systematic fault
+    // (key, request shape, truncation, a write that cannot succeed), not bad
+    // luck. Stop: this turns "spent $5 and stored nothing" into "spent $0.15
+    // and said why". Return normally; the counts so far are still true.
+    zeroStreak = batchScored === 0 ? zeroStreak + 1 : 0
+    if (zeroStreak >= MAX_EMPTY_BATCHES) {
+      console.error(
+        `[score] run stopped: ${MAX_EMPTY_BATCHES} batches in a row scored nothing; ` +
+        'see the messages above for the cause',
+      )
+      break
+    }
   }
 
   return { scored, failed, remaining: staleAll.length - scored }

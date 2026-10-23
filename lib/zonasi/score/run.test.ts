@@ -4,7 +4,7 @@ import type Anthropic from '@anthropic-ai/sdk'
 import { openDb, migrate, upsertPlaces, putMatch, upsertCustomers, listCustomers, listPlaceScores } from '@/lib/zonasi/db/repository'
 import type { PlaceInput } from '@/lib/zonasi/db/repository'
 import { deleteCustomer } from '@/lib/zonasi/manage/records'
-import { MODEL } from './contract'
+import { MODEL, MAX_TOKENS } from './contract'
 import { RUBRIC } from './prompt'
 import { scorePlaces, type ScoreClient } from './run'
 
@@ -24,7 +24,7 @@ function place(placeId: string): PlaceInput {
 }
 
 /** Answers every id it is asked about. Records each request for assertions. */
-function fakeClient(over: { fail?: boolean } = {}): ScoreClient & { calls: number } {
+function fakeClient(over: { fail?: boolean; empty?: boolean } = {}): ScoreClient & { calls: number } {
   const client = {
     calls: 0,
     async create(params: Anthropic.MessageCreateParamsNonStreaming) {
@@ -35,10 +35,11 @@ function fakeClient(over: { fail?: boolean } = {}): ScoreClient & { calls: numbe
       )
       const ids = [...text.matchAll(/"id":"([^"]+)"/g)].map((m) => m[1])
       return {
+        stop_reason: over.empty ? 'max_tokens' : 'end_turn',
         content: [{
           type: 'text',
           text: JSON.stringify({
-            scores: ids.map((id) => ({
+            scores: (over.empty ? [] : ids).map((id) => ({
               id, business_type: 'processor',
               type_confidence: 80, visit_score: 60, reason: 'Nama menyebut kaca.',
             })),
@@ -92,6 +93,58 @@ describe('scorePlaces', () => {
       expect(result).toEqual({ scored: 0, failed: 1, remaining: 1 })
       expect(listPlaceScores(db).size).toBe(0)
       expect(log).toHaveBeenCalledWith('[score] batch of 1 failed:', 'boom')
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('stops after 3 consecutive batches that score nothing, and says why', async () => {
+    upsertPlaces(db, Array.from({ length: 100 }, (_, i) => place(`p${i}`)))
+    const client = fakeClient({ empty: true })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await scorePlaces({ client, db, limit: 100 })
+      expect(client.calls).toBe(3)
+      expect(result).toEqual({ scored: 0, failed: 75, remaining: 100 })
+      const lines = log.mock.calls.map((c) => c.join(' '))
+      // Each short batch names its stop_reason - the field that tells a
+      // truncation from a refusal from a renamed field.
+      expect(lines.filter((l) => l.includes('stop_reason: max_tokens'))).toHaveLength(3)
+      expect(lines.some((l) => l.includes('run stopped'))).toBe(true)
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('does not abort while batches still score something', async () => {
+    upsertPlaces(db, Array.from({ length: 100 }, (_, i) => place(`p${i}`)))
+    const inner = fakeClient()
+    let n = 0
+    // Empty, empty, good, empty: the good one resets the streak, so all 4 run.
+    const client: ScoreClient = {
+      create: (params) => (++n === 1 || n === 2 || n === 4 ? fakeClient({ empty: true }) : inner).create(params),
+    }
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await scorePlaces({ client, db, limit: 100 })
+      expect(n).toBe(4)
+      expect(result.scored).toBe(25)
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('reports a local write failure as a write failure, not an API failure', async () => {
+    upsertPlaces(db, [place('p1')])
+    db.exec(`CREATE TRIGGER no_scores BEFORE INSERT ON place_scores
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const result = await scorePlaces({ client: fakeClient(), db })
+      expect(result).toEqual({ scored: 0, failed: 1, remaining: 1 })
+      const lines = log.mock.calls.map((c) => c.join(' '))
+      expect(lines.some((l) => l.includes('write failed') && l.includes('disk full'))).toBe(true)
+      expect(lines.some((l) => l.includes('batch of 1 failed'))).toBe(false)
     } finally {
       log.mockRestore()
     }
@@ -163,6 +216,8 @@ describe('scorePlaces', () => {
     expect(seen).toHaveLength(1)
     const params = seen[0] as unknown as Record<string, any>
     expect(params.model).toBe(MODEL)
+    // The one field whose silent drift truncates replies; thinking is billed under it.
+    expect(params.max_tokens).toBe(MAX_TOKENS)
     expect('thinking' in params).toBe(false)
     expect('tool_choice' in params).toBe(false)
     expect(params.output_config.effort).toBe('low')
