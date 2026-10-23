@@ -46,7 +46,26 @@ describe('hashInput', () => {
   it('changes when a field the model sees changes', () => {
     const base = hashInput(toScoreInput(place()))
     expect(hashInput(toScoreInput(place({ name: 'CV SINAR KACA JAYA' })))).not.toBe(base)
-    expect(hashInput(toScoreInput(place({ ratingCount: 13 })))).not.toBe(base)
+  })
+
+  it('ignores a rating change alone: the model is sent it, the hash is not keyed on it', () => {
+    const base = hashInput(toScoreInput(place()))
+    expect(hashInput(toScoreInput(place({ rating: 3.1 })))).toBe(base)
+    expect(hashInput(toScoreInput(place({ rating: null })))).toBe(base)
+  })
+
+  it('moves when the review count crosses a bucket boundary, not inside one', () => {
+    const h = (ratingCount: number | null) => hashInput(toScoreInput(place({ ratingCount })))
+    // 0 / 1-9 / 10-49 / 50-199 / 200+
+    expect(h(10)).toBe(h(49))
+    expect(h(98)).toBe(h(99))
+    expect(h(1)).toBe(h(9))
+    expect(h(200)).toBe(h(5000))
+    expect(h(0)).not.toBe(h(1))
+    expect(h(9)).not.toBe(h(10))
+    expect(h(49)).not.toBe(h(50))
+    expect(h(199)).not.toBe(h(200))
+    expect(h(null)).not.toBe(h(0))
   })
 
   it('ignores a change to a field the model never sees', () => {

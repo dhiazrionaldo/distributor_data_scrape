@@ -24,14 +24,28 @@ export function toScoreInput(p: PlaceRow): ScoreInput {
   }
 }
 
+/** 0 / 1-9 / 10-49 / 50-199 / 200+. Null stays null: "unknown" is not "none". */
+function countBucket(n: number | null): number | null {
+  if (n === null) return null
+  if (n < 1) return 0
+  if (n < 10) return 1
+  if (n < 50) return 2
+  if (n < 200) return 3
+  return 4
+}
+
 /**
  * Hashed over an ordered array, never over the object: JSON.stringify follows
  * insertion order, so two equal inputs built by different code paths would
  * otherwise hash differently.
  */
 export function hashInput(i: ScoreInput): string {
+  // The hash deliberately coarsens a volatile counter: review counts drift
+  // constantly and the rubric treats them as a coarse proxy, so 98 -> 99 cannot
+  // move a judgement but would re-bill it. `rating` is left out of the hash
+  // entirely for the same reason - both are still SENT to the model unchanged.
   const canonical = JSON.stringify([
-    i.name, i.types, i.rating, i.ratingCount,
+    i.name, i.types, countBucket(i.ratingCount),
     i.city, i.address, i.hasWebsite, i.hasPhone,
   ])
   return createHash('sha256').update(canonical).digest('hex')
