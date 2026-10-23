@@ -86,9 +86,6 @@ async function main(): Promise<void> {
 
   const stale = countStale(db, { only, force })
   const n = Math.min(stale, limit)
-  // Per-prospect rates from the ~$4-5 per 2,315 full pass.
-  console.log(`akan menilai ${nf.format(n)} prospek — perkiraan ` +
-              `$${(n * 0.0017).toFixed(2)}-${(n * 0.0022).toFixed(2)}`)
 
   // Narrowed means --limit, or --province without --force. --force pays again
   // for judged rows, so even a narrowed forced pass needs the explicit yes.
@@ -100,6 +97,10 @@ async function main(): Promise<void> {
         'Tambahkan --yes untuk menilai semuanya, atau --limit <n> / --province=<kode> untuk membatasi.')
     return
   }
+  // Quoted only once the run is going ahead: a refusal never names a price.
+  // Per-prospect rates from the ~$4-5 per 2,315 full pass.
+  console.log(`akan menilai ${nf.format(n)} prospek — perkiraan ` +
+              `$${(n * 0.0017).toFixed(2)}-${(n * 0.0022).toFixed(2)}`)
   if (n === 0) {
     console.log('selesai — tidak ada yang perlu dinilai.')
     return
@@ -120,6 +121,11 @@ async function main(): Promise<void> {
   })
 
   process.stdout.write('\n')
+  if (result.skipped) {
+    // Another scoring run in this process held the guard; nothing was spent.
+    fail('Penilaian lain sedang berjalan — tidak ada yang dinilai.')
+    return
+  }
   console.log(`selesai — ${nf.format(result.scored)} dinilai, ` +
               `${nf.format(result.failed)} gagal, ${nf.format(result.remaining)} sisa`)
   // Every batch failing means the money bought nothing; say so to the shell.
