@@ -150,6 +150,34 @@ describe('scorePlaces', () => {
     }
   })
 
+  it('lets only one run score at a time, whoever started it', async () => {
+    upsertPlaces(db, [place('p1')])
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const inner = fakeClient()
+    const gated: ScoreClient = {
+      create: async (params) => { await gate; return inner.create(params) },
+    }
+    const first = scorePlaces({ client: gated, db })
+    const second = await scorePlaces({ client: inner, db })
+    expect(second).toEqual({ scored: 0, failed: 0, remaining: 0, skipped: true })
+    expect(inner.calls).toBe(0)
+    release()
+    expect((await first).scored).toBe(1)
+    // Released afterwards: nothing stale is left, so this makes zero calls and
+    // is not skipped.
+    expect(await scorePlaces({ client: inner, db })).toEqual({ scored: 0, failed: 0, remaining: 0 })
+  })
+
+  it('releases the guard when a run throws', async () => {
+    upsertPlaces(db, [place('p1')])
+    db.exec('DROP TABLE place_scores')
+    await expect(scorePlaces({ client: fakeClient(), db })).rejects.toThrow()
+    const fresh = openDb(':memory:')
+    migrate(fresh)
+    expect((await scorePlaces({ client: fakeClient(), db: fresh })).skipped).toBeUndefined()
+  })
+
   it('skips a place that is already a confirmed customer', async () => {
     upsertCustomers(db, [{
       code: 'C1', title: 'PT', name: 'PT KACA', nameNorm: 'PT KACA',

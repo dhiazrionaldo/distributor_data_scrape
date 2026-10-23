@@ -70,24 +70,20 @@ describe('POST /api/score/top-up', () => {
     expect(calls[0].force).not.toBe(true)
   })
 
-  it('refuses a second top-up while one is still scoring', async () => {
+  it('answers 409 when scorePlaces reports another run holds the guard', async () => {
     process.env.ANTHROPIC_API_KEY = 'sk-test'
-    let release!: () => void
-    const gate = new Promise<void>((r) => { release = r })
-    const scorePlaces = vi.fn(async () => {
-      await gate
-      return { scored: 1, failed: 0, remaining: 0 }
-    })
+    // The one-at-a-time rule lives in scorePlaces now (run.test.ts pins it);
+    // the route's job is to turn its "skipped" into the 409.
+    let skip = true
+    const scorePlaces = vi.fn(async () => (skip
+      ? { scored: 0, failed: 0, remaining: 0, skipped: true as const }
+      : { scored: 1, failed: 0, remaining: 0 }))
     vi.doMock('@/lib/zonasi/score/run', () => ({ scorePlaces }))
     const { POST } = await import('./route')
-    const first = POST(post())
-    const second = await POST(post())
-    release()
-    const firstRes = await first
-    expect(second.status).toBe(409)
-    expect(firstRes.status).toBe(200)
-    expect(scorePlaces).toHaveBeenCalledTimes(1)
-    // The flag is released afterwards, or one failure would lock the button out.
+    const res = await POST(post())
+    expect(res.status).toBe(409)
+    expect((await res.json()).error).toMatch(/sedang berjalan/)
+    skip = false
     expect((await POST(post())).status).toBe(200)
   })
 })

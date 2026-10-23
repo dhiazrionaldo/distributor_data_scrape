@@ -26,6 +26,9 @@ export interface ScoreRunResult {
   failed: number
   /** Still stale when the run stopped — what a next pass would pick up. */
   remaining: number
+  /** Set only when another scoring run in this process held the guard and this
+   *  call did nothing - zero calls made, zero spent. Every caller must say so. */
+  skipped?: true
 }
 
 export interface ScoreRunOptions {
@@ -90,14 +93,37 @@ export function countStale(
 }
 
 /**
+ * One scoring run at a time in this process, whoever started it: the Refresh
+ * endpoint, the sweep's tail and the backfill script all come through
+ * scorePlaces. Two overlapping runs re-read the same stale list and pay twice
+ * for the same head of it.
+ *
+ * This is not a hard lock. Per process, so two server instances (or the script
+ * beside a running server) can still overlap. The feature's real ceiling is
+ * structural: it is the number of stale prospects, not the number of clicks -
+ * once the corpus is judged, every trigger makes zero calls.
+ */
+let running = false
+
+/**
  * Judge the prospects that need it, in batches, writing each batch as it
- * lands.
+ * lands. Answers `{ skipped: true }` without spending if a run is in progress.
  *
  * Written per batch rather than at the end so a failure half way through a
  * national pass keeps the half already paid for — the same stance runScrape
  * takes on partial results.
  */
 export async function scorePlaces(opts: ScoreRunOptions): Promise<ScoreRunResult> {
+  if (running) return { scored: 0, failed: 0, remaining: 0, skipped: true }
+  running = true
+  try {
+    return await runPass(opts)
+  } finally {
+    running = false
+  }
+}
+
+async function runPass(opts: ScoreRunOptions): Promise<ScoreRunResult> {
   const { client, db, only, force = false } = opts
   const limit = opts.limit ?? TOP_UP_LIMIT
 

@@ -181,9 +181,9 @@ export async function runScrape(
         // The tail's result used to be discarded, so a sweep that spent money
         // left no trace of it. `remaining` is the backlog the script should
         // pick up.
-        console.log(
-          `[score] sweep tail: ${r.scored} scored, ${r.failed} failed, ${r.remaining} remaining`,
-        )
+        console.log(r.skipped
+          ? '[score] sweep tail skipped: another scoring run is in progress'
+          : `[score] sweep tail: ${r.scored} scored, ${r.failed} failed, ${r.remaining} remaining`)
       }
     } catch {
       // Already swallowed per batch inside scorePlaces; this guards the
