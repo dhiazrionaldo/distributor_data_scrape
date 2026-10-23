@@ -310,6 +310,7 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
           <button
             type="button"
             onClick={() => void refreshAll()}
+            title="Memuat ulang data dan menilai hingga 25 prospek yang belum dinilai AI (berbayar)"
             className="h-9 rounded-md bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           >
             Refresh
