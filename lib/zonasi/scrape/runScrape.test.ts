@@ -183,4 +183,22 @@ describe('real run', () => {
     expect(asked).toBeGreaterThan(0)
     expect(result.status).toBe('ok')
   })
+
+  it('logs what the scoring tail did, so a sweep that spent money leaves a trace', async () => {
+    stubPlaces(['KACA JAYA'])
+    const scoreClient = { async create() { throw new Error('scoring is down') } }
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      await runScrape(db, {
+        dryRun: false, provinceCodes: [JKT], apiKey: 'k', retryDelayMs: 0, scoreClient,
+      })
+      expect(log).toHaveBeenCalledWith(
+        expect.stringMatching(/^\[score\] sweep tail: 0 scored, 1 failed, 1 remaining$/),
+      )
+    } finally {
+      err.mockRestore()
+      log.mockRestore()
+    }
+  })
 })

@@ -11,6 +11,7 @@ import { findMatch } from '@/lib/zonasi/match/link'
 import type { ProvinceCode } from '@/lib/zonasi/types'
 import Anthropic from '@anthropic-ai/sdk'
 import { scorePlaces, type ScoreClient } from '@/lib/zonasi/score/run'
+import { TOP_UP_LIMIT } from '@/lib/zonasi/score/contract'
 
 export interface ScrapeOptions {
   dryRun?: boolean
@@ -165,13 +166,24 @@ export async function runScrape(
     try {
       const client = opts.scoreClient ?? defaultScoreClient()
       if (client) {
-        await scorePlaces({
+        const r = await scorePlaces({
           client,
           db,
-          // Everything this sweep touched; the cap is the sweep's own size.
-          limit: Number.MAX_SAFE_INTEGER,
+          // Capped on purpose. The tail exists to catch what a sweep just
+          // found; the backfill script carries the bulk. Uncapped, it would
+          // judge every place the sweep touched - existing rows included -
+          // inside a click the user confirmed against the Places estimate
+          // alone, multiplying that bill instead of staying within its
+          // rounding error. The cap is a few tens of cents at most.
+          limit: TOP_UP_LIMIT * 8,
           only: scoredIds,
         })
+        // The tail's result used to be discarded, so a sweep that spent money
+        // left no trace of it. `remaining` is the backlog the script should
+        // pick up.
+        console.log(
+          `[score] sweep tail: ${r.scored} scored, ${r.failed} failed, ${r.remaining} remaining`,
+        )
       }
     } catch {
       // Already swallowed per batch inside scorePlaces; this guards the
