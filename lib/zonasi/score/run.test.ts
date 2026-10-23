@@ -242,16 +242,20 @@ describe('scorePlaces', () => {
     }
     await scorePlaces({ client, db })
     expect(seen).toHaveLength(1)
-    const params = seen[0] as unknown as Record<string, any>
+    const params = seen[0]
+    // system is string | blocks; narrow it rather than cast, so a change to a
+    // plain string (which would lose the cache breakpoint) fails here.
+    if (!Array.isArray(params.system)) throw new Error('system must be a block array')
+    const system = params.system
     expect(params.model).toBe(MODEL)
     // The one field whose silent drift truncates replies; thinking is billed under it.
     expect(params.max_tokens).toBe(MAX_TOKENS)
     expect('thinking' in params).toBe(false)
     expect('tool_choice' in params).toBe(false)
-    expect(params.output_config.effort).toBe('low')
-    expect(params.output_config.format.type).toBe('json_schema')
-    expect(params.system[0].cache_control).toEqual({ type: 'ephemeral' })
-    expect(params.system[0].text).toBe(RUBRIC)
+    expect(params.output_config?.effort).toBe('low')
+    expect(params.output_config?.format?.type).toBe('json_schema')
+    expect(system[0].cache_control).toEqual({ type: 'ephemeral' })
+    expect(system[0].text).toBe(RUBRIC)
     // Rubric in the user turn would defeat the cache on every call.
     // JSON.stringify escapes the rubric's newlines, so comparing against the
     // raw template literal can never fail. Strip the quotes off the encoded
