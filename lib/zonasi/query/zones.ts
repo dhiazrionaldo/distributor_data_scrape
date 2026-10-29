@@ -66,6 +66,9 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       source: 'place',
       origin: originOf(linked?.code ?? null),
       state,
+      // Carried from the match row, not from `linked`: a rejection has no
+      // linked customer but is exactly the row most likely to have a reason.
+      matchReason: m?.reason ?? null,
       matchMetres,
       placeId: p.placeId,
       customerId: linked?.id ?? null,
@@ -112,6 +115,9 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       source: 'customer',
       origin: originOf(c.code),
       state: 'prospect-none',
+      // A customer with no scraped place has no match row to rule on, so
+      // there is nothing anyone could have written a reason about.
+      matchReason: null,
       matchMetres: null,
       placeId: null,
       customerId: c.id,

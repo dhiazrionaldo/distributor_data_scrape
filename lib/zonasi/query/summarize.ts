@@ -33,6 +33,11 @@ export interface Marker {
   origin: Origin
   /** What the match means, from lib/zonasi/matchState.ts. Drives the ring. */
   state: MarkerState
+  /** Why a human ruled the way they did, as typed on /manage/places or in the
+   *  review queue. Null when nobody has ruled, or ruled without saying why —
+   *  only a rejection is obliged to carry one. Named for `matches.reason`, not
+   *  to be read as `score.reason`, which is the AI's note on a prospect. */
+  matchReason: string | null
   /** Metres between the place and the customer it is linked to, for the
    *  review queue: links are decided by distance while matches.score holds
    *  name similarity, which reads misleadingly low. Null when not linked, or
