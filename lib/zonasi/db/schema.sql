@@ -38,12 +38,19 @@ CREATE INDEX IF NOT EXISTS idx_places_province ON places(province_code);
 
 -- Deliberately a separate table. The scraper only ever writes `places`, so a
 -- human decision recorded here survives every future re-scrape.
+-- `reason` is the operator's own sentence, and only a human decision has one:
+-- the matcher and the visit import leave it NULL, as do the decisions taken
+-- before the column existed (see migrateMatchReason). On a `rejected` row
+-- `customer_id` is kept rather than blanked, so the reason can be read against
+-- the customer it was decided about; markerStateOf answers 'rejected' before
+-- it looks at the customer, so keeping it changes no status anywhere.
 CREATE TABLE IF NOT EXISTS matches (
   place_id    TEXT PRIMARY KEY REFERENCES places(place_id) ON DELETE CASCADE,
   customer_id INTEGER REFERENCES customers(id),
   score       REAL NOT NULL,
   status      TEXT NOT NULL,
-  decided_at  TEXT
+  decided_at  TEXT,
+  reason      TEXT
 );
 
 CREATE TABLE IF NOT EXISTS scrape_runs (

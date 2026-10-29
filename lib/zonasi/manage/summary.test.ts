@@ -80,7 +80,7 @@ describe('filterCustomers', () => {
 
 const place = (placeId: string, kind: PlaceKind) => ({ placeId, kind })
 const match = (placeId: string, status: MatchRow['status'], customerId: number | null = 7): MatchRow =>
-  ({ placeId, status, customerId, score: 0.9, decidedAt: null })
+  ({ placeId, status, customerId, score: 0.9, decidedAt: null, reason: null })
 
 describe('summarizePlaces', () => {
   it('counts kinds, human tags, and pending suggestions', () => {
@@ -147,7 +147,10 @@ describe('filterPlaces', () => {
 
 describe('summarizePlaces — the cards must not move', () => {
   function m(over: Partial<MatchRow>): MatchRow {
-    return { placeId: 'x', customerId: 7, score: 0.9, status: 'auto', decidedAt: null, ...over }
+    return {
+      placeId: 'x', customerId: 7, score: 0.9, status: 'auto',
+      decidedAt: null, reason: null, ...over,
+    }
   }
   const places = [
     { placeId: 'confirmed', kind: 'retail' as const },

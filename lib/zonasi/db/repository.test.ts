@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import type { DatabaseSync } from 'node:sqlite'
 import {
   openDb, migrate, upsertCustomers, listCustomers, setCustomerGeocode,
-  upsertPlaces, listPlaces, putMatch, listMatches,
+  upsertPlaces, listPlaces, putMatch, listMatches, getMatch,
   startRun, finishRun, latestRun,
   markProvinceScraped, staleProvinces, ScrapeInProgressError,
   syncAreas, listAreas, setCustomerLocation, setPlaceLocation,
@@ -108,6 +108,103 @@ describe('matches survive re-scrapes', () => {
     expect(matches).toHaveLength(1)
     expect(matches[0].status).toBe('confirmed')
     expect(matches[0].customerId).toBe(cid)
+  })
+})
+
+describe('match reasons', () => {
+  function place(placeId: string): PlaceInput {
+    return {
+      placeId, name: 'X', nameNorm: 'X', address: null, city: null,
+      provinceCode: JKT, lat: 0, lng: 0, phone: null, website: null,
+      rating: null, ratingCount: null, rawTypes: [], kind: 'unknown',
+    }
+  }
+
+  it('stores and reads back the reason a human gave', () => {
+    upsertPlaces(db, [place('p1')])
+    putMatch(db, {
+      placeId: 'p1', customerId: null, score: 1, status: 'rejected',
+      reason: 'Sudah tutup sejak 2025',
+    })
+    expect(listMatches(db)[0].reason).toBe('Sudah tutup sejak 2025')
+  })
+
+  it('reads a machine link, which has no reason, as null', () => {
+    upsertPlaces(db, [place('p1')])
+    putMatch(db, { placeId: 'p1', customerId: null, score: 0.8, status: 'auto' })
+    expect(listMatches(db)[0].reason).toBeNull()
+  })
+
+  // The reason belongs to the decision, not to the place: re-deciding must not
+  // leave the previous decision's sentence sitting under the new status.
+  it('replaces the reason when the decision is made again', () => {
+    upsertPlaces(db, [place('p1')])
+    putMatch(db, {
+      placeId: 'p1', customerId: null, score: 1, status: 'rejected', reason: 'Duplikat',
+    })
+    upsertCustomers(db, [customer('C1')])
+    putMatch(db, {
+      placeId: 'p1', customerId: listCustomers(db)[0].id, score: 1,
+      status: 'confirmed', reason: 'Cocok dengan data ERP',
+    })
+    expect(listMatches(db)[0].reason).toBe('Cocok dengan data ERP')
+  })
+
+  it('clears the reason when the new decision gives none', () => {
+    upsertPlaces(db, [place('p1')])
+    putMatch(db, {
+      placeId: 'p1', customerId: null, score: 1, status: 'rejected', reason: 'Duplikat',
+    })
+    putMatch(db, { placeId: 'p1', customerId: null, score: 0.8, status: 'auto' })
+    expect(listMatches(db)[0].reason).toBeNull()
+  })
+
+  // A rejection used to blank customer_id, which threw away which customer the
+  // operator had just said this place is not. markerStateOf answers 'rejected'
+  // before it looks at the customer, so keeping the id changes no status.
+  it('keeps the customer a rejection was decided against', () => {
+    upsertCustomers(db, [customer('C1')])
+    upsertPlaces(db, [place('p1')])
+    const cid = listCustomers(db)[0].id
+    putMatch(db, {
+      placeId: 'p1', customerId: cid, score: 1, status: 'rejected',
+      reason: 'Nama mirip tapi beda usaha',
+    })
+    const [m] = listMatches(db)
+    expect(m.status).toBe('rejected')
+    expect(m.customerId).toBe(cid)
+  })
+
+  it('reads one match by place, and nothing for a place with none', () => {
+    upsertCustomers(db, [customer('C1')])
+    upsertPlaces(db, [place('p1'), place('p2')])
+    putMatch(db, {
+      placeId: 'p1', customerId: listCustomers(db)[0].id, score: 1,
+      status: 'confirmed', reason: 'Cocok dengan data ERP',
+    })
+    expect(getMatch(db, 'p1')?.reason).toBe('Cocok dengan data ERP')
+    expect(getMatch(db, 'p2')).toBeUndefined()
+  })
+
+  // The column is added to databases that already exist, so the migration has
+  // to cope with a `matches` table that predates it. schema.sql's CREATE TABLE
+  // IF NOT EXISTS leaves the old table alone, which is exactly the case.
+  it('adds the column to a matches table created before it existed', () => {
+    const old = openDb(':memory:')
+    old.exec(`CREATE TABLE matches (
+      place_id TEXT PRIMARY KEY, customer_id INTEGER, score REAL NOT NULL,
+      status TEXT NOT NULL, decided_at TEXT
+    )`)
+    old.prepare(
+      "INSERT INTO matches VALUES ('p1', 7, 1, 'confirmed', '2026-10-08T01:02:07.311Z')",
+    ).run()
+
+    migrate(old)
+
+    const [m] = listMatches(old)
+    expect(m.reason).toBeNull()
+    expect(m.status).toBe('confirmed')
+    expect(m.decidedAt).toBe('2026-10-08T01:02:07.311Z')
   })
 })
 

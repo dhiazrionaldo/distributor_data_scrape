@@ -14,8 +14,10 @@ import {
   createCustomer, updateManualCustomer, deleteCustomer, isManual, deletePlace,
 } from '@/lib/zonasi/manage/records'
 import { resolveProvince } from '@/lib/zonasi/provinces'
-import { listCustomers, putMatch } from '@/lib/zonasi/db/repository'
-import { resolveCustomerId } from '@/lib/zonasi/manage/tagging'
+import { listCustomers, getMatch, putMatch } from '@/lib/zonasi/db/repository'
+import {
+  resolveCustomerId, validateReason, type TagChoice, type TagResult,
+} from '@/lib/zonasi/manage/tagging'
 import type { LoginState, FormState } from './types'
 
 export type { LoginState, FormState }
@@ -211,17 +213,30 @@ export async function revertPlace(form: FormData): Promise<void> {
   revalidatePath('/')
 }
 
+function isTagChoice(v: string): v is TagChoice {
+  return v === 'customer' || v === 'prospek' || v === 'belum'
+}
+
 /**
  * Tagging reuses the existing `matches` table rather than inventing a new
  * one: a human decision here is exactly what `status: 'confirmed' |
  * 'rejected'` already means, and `runScrape.ts` already refuses to revisit a
  * human decision.
+ *
+ * Returns the outcome rather than `void`. Every early return below is a case
+ * where nothing was written, and while this returned nothing the caller
+ * toasted "Ditandai sebagai Customer" over all of them — the one failure mode
+ * an operator cannot see for themselves.
  */
-export async function setTag(form: FormData): Promise<void> {
+export async function setTag(form: FormData): Promise<TagResult> {
   await requireSession()
   const placeId = String(form.get('placeId') ?? '')
   const tag = String(form.get('tag') ?? '')
-  if (!placeId) return
+  if (!placeId) return { ok: false, error: 'Data tidak lengkap. Muat ulang halaman.' }
+  if (!isTagChoice(tag)) return { ok: false, error: 'Pilihan penanda tidak dikenal.' }
+
+  const checked = validateReason(tag, form.get('reason'))
+  if (!checked.ok) return checked
 
   const db = getDb()
   if (tag === 'customer') {
@@ -233,15 +248,29 @@ export async function setTag(form: FormData): Promise<void> {
       form.get('customerId'),
       listCustomers(db).map((c) => c.id),
     )
-    if (customerId === null) return
+    if (customerId === null) {
+      return { ok: false, error: 'Customer tidak ditemukan. Muat ulang halaman.' }
+    }
     // score 1: a human said so, which outranks any similarity number.
-    putMatch(db, { placeId, customerId, score: 1, status: 'confirmed' })
+    putMatch(db, {
+      placeId, customerId, score: 1, status: 'confirmed', reason: checked.reason,
+    })
   } else if (tag === 'prospek') {
-    putMatch(db, { placeId, customerId: null, score: 1, status: 'rejected' })
+    // Carry the customer forward instead of blanking it. The operator has just
+    // said this place is not that customer, and "not PT Kaca" is a more useful
+    // record than "not anybody" — it is what the reason is written against.
+    // markerStateOf answers 'prospect-rejected' before it looks at the
+    // customer, so no status anywhere changes because of this.
+    putMatch(db, {
+      placeId, customerId: getMatch(db, placeId)?.customerId ?? null,
+      score: 1, status: 'rejected', reason: checked.reason,
+    })
   } else {
+    // The reason goes with the row: there is no decision left to explain.
     db.prepare('DELETE FROM matches WHERE place_id = ?').run(placeId)
   }
 
   revalidatePath('/manage/places')
   revalidatePath('/')
+  return { ok: true }
 }

@@ -2,7 +2,8 @@
 
 import { useState, useTransition } from 'react'
 import {
-  Ban, Eraser, ExternalLink, Link2, MoreHorizontal, Pencil, SearchX, Star, Trash2, Undo2,
+  Ban, Eraser, ExternalLink, Link2, MoreHorizontal, Pencil, SearchX, Star, Trash2,
+  Undo2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -18,7 +19,10 @@ import { removePlace, revertPlace } from '@/app/manage/actions'
 import type { PlaceKind } from '@/lib/zonasi/types'
 import { cn } from '@/lib/utils'
 import { PlaceDialog, type PlaceFormValues } from './PlaceDialog'
-import { CustomerPicker, TagStatus, useTagAction, type PlaceTag } from './TagControl'
+import {
+  confirmableCustomer, CustomerPicker, TagReason, TagReasonDialog, TagStatus,
+  useTagAction, type PlaceTag, type ReasonChoice,
+} from './TagControl'
 import {
   ConfirmDialog, EmptyState, FilterChips, OptionSelect, Pagination, SearchBox, type ActiveFilter,
 } from './TableParts'
@@ -50,16 +54,31 @@ type Pending =
   | { kind: 'delete'; row: PlaceTableRow }
   | { kind: 'revert'; row: PlaceTableRow }
 
+/**
+ * Every branch is on `row.tag?.state`, the same rule the Status cell, the
+ * cards and the map use. Asking `status` instead put this menu at odds with
+ * the cell beside it: a `confirmed` match whose customer has been deleted
+ * reads "Belum dikonfirmasi" in the cell, while the menu went on offering to
+ * change a customer that is not there.
+ *
+ * The labels are the Status cell's own words ("Customer MKR", "bukan
+ * Customer") rather than a third vocabulary. The previous ones said the
+ * opposite of what they did: "Prospect Customer" opened the picker that marks
+ * a place AS a customer, and "Bukan Prospect Customer" wrote the rejection.
+ */
 function RowMenu({
-  row, onEdit, onLink, onConfirm,
+  row, onEdit, onLink, onReject, onConfirm,
 }: {
   row: PlaceTableRow
   onEdit: () => void
+  /** Opens the picker: the one thing the Status cell's buttons cannot do. */
   onLink: () => void
+  onReject: () => void
   onConfirm: (p: Pending) => void
 }) {
   const { apply, pending } = useTagAction(row.placeId)
-  const decided = row.tag?.status === 'confirmed' || row.tag?.status === 'rejected'
+  const state = row.tag?.state
+  const suggested = confirmableCustomer(row.tag)
 
   return (
     <DropdownMenu>
@@ -71,16 +90,27 @@ function RowMenu({
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Status</DropdownMenuLabel>
+          {/* A suggestion already carries its own Konfirmasi button in the
+              Status cell one column over — `confirmableCustomer` decides both,
+              so the two cannot disagree — and repeating that offer here was
+              only a second door to the same dialog. What the cell cannot do is
+              send the row to a different customer, which is what is left. */}
           <DropdownMenuItem onClick={onLink}>
-            <Link2 /> {row.tag?.status === 'confirmed' ? 'Ganti Customer…' : 'Tandai sebagai Customer…'}
+            <Link2 />
+            {suggested
+              ? 'Pilih Customer lain…'
+              : state === 'customer-confirmed' ? 'Ganti Customer…' : 'Pilih Customer…'}
           </DropdownMenuItem>
-          {row.tag?.status !== 'rejected' && (
-            <DropdownMenuItem onClick={() => apply('prospek')}>
-              <Ban /> Tandai bukan Customer
+          {state !== 'prospect-rejected' && (
+            <DropdownMenuItem onClick={onReject}>
+              <Ban /> Tandai bukan Customer…
             </DropdownMenuItem>
           )}
-          {decided && (
-            <DropdownMenuItem onClick={() => apply('belum')}>
+          {/* Offered whenever there is a row to delete, which is all this
+              does. Gating it on the status string hid it from the rows that
+              most need clearing: a match pointing at a deleted customer. */}
+          {row.tag !== null && (
+            <DropdownMenuItem onClick={() => void apply('belum')}>
               <Eraser /> Hapus status
             </DropdownMenuItem>
           )}
@@ -135,6 +165,13 @@ export function PlaceTable({
   // hand-made one would have no Google identity to match against.
   const [editing, setEditing] = useState<PlaceFormValues | undefined>(undefined)
   const [linking, setLinking] = useState<PlaceTableRow | null>(null)
+  // The one dialog every tag decision from this menu goes through, so a reason
+  // cannot be skipped by taking a different route to the same write.
+  const [asking, setAsking] = useState<{
+    row: PlaceTableRow
+    choice: ReasonChoice
+    customer?: { id: number; name: string }
+  } | null>(null)
   const [confirm, setConfirm] = useState<Pending | null>(null)
 
   const provinceName = new Map(provinces.map((p) => [p.code, p.name]))
@@ -215,6 +252,7 @@ export function PlaceTable({
                 <TableHead className="hidden md:table-cell">Jenis</TableHead>
                 <TableHead className="hidden lg:table-cell">Rating Google</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead className="hidden lg:table-cell">Alasan</TableHead>
                 <TableHead className="w-12 pr-4"><span className="sr-only">Aksi</span></TableHead>
               </TableRow>
             </TableHeader>
@@ -261,11 +299,15 @@ export function PlaceTable({
                   <TableCell className="max-w-[260px]">
                     <TagStatus placeId={row.placeId} placeName={row.name} tag={row.tag} />
                   </TableCell>
+                  <TableCell className="hidden max-w-[220px] lg:table-cell">
+                    <TagReason tag={row.tag} />
+                  </TableCell>
                   <TableCell className="pr-4 text-right">
                     <RowMenu
                       row={row}
                       onEdit={() => setEditing(row)}
                       onLink={() => setLinking(row)}
+                      onReject={() => setAsking({ row, choice: 'prospek' })}
                       onConfirm={setConfirm}
                     />
                   </TableCell>
@@ -290,7 +332,27 @@ export function PlaceTable({
       )}
 
       {linking && (
-        <CustomerPicker placeId={linking.placeId} placeName={linking.name} onClose={() => setLinking(null)} />
+        <CustomerPicker
+          placeName={linking.name}
+          onPicked={(customer) => {
+            // The pick goes to the reason dialog rather than straight to the
+            // database: the picker closes, the reason is asked once, and only
+            // one place in this screen can write a confirmation.
+            setAsking({ row: linking, choice: 'customer', customer })
+            setLinking(null)
+          }}
+          onClose={() => setLinking(null)}
+        />
+      )}
+
+      {asking && (
+        <TagReasonDialog
+          placeId={asking.row.placeId}
+          placeName={asking.row.name}
+          choice={asking.choice}
+          customer={asking.customer}
+          onDone={() => setAsking(null)}
+        />
       )}
 
       <ConfirmDialog

@@ -522,7 +522,11 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
 
                 <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
                   {pane.content === 'review' ? (
-                    <ReviewQueue items={reviewItems} onDecided={() => void refresh()} />
+                    <ReviewQueue
+                      items={reviewItems}
+                      canManage={canManage}
+                      onDecided={() => void refresh()}
+                    />
                   ) : (
                     <DetailPanel
                       marker={selectedMarker}

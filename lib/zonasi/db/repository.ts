@@ -63,10 +63,17 @@ export interface MatchInput {
   customerId: number | null
   score: number
   status: MatchStatus
+  /**
+   * Why a human decided this, in their own words. Optional because the matcher
+   * and the visit import write rows too, and neither has anything to say: a
+   * machine link is explained by its score and its distance.
+   */
+  reason?: string | null
 }
 
 export interface MatchRow extends MatchInput {
   decidedAt: string | null
+  reason: string | null
 }
 
 export interface RunRow {
@@ -109,6 +116,7 @@ export function migrate(db: DatabaseSync): void {
   )
   db.exec(sql)
   migrateLocationColumns(db)
+  migrateMatchReason(db)
 }
 
 /** node:sqlite has no ADD COLUMN IF NOT EXISTS; check the table info first. */
@@ -126,6 +134,16 @@ export function migrateLocationColumns(db: DatabaseSync): void {
     ensureColumn(db, table, 'kec_code', 'TEXT')
     ensureColumn(db, table, 'located', "TEXT NOT NULL DEFAULT 'none'")
   }
+}
+
+/**
+ * `matches` predates the reason column, and schema.sql's CREATE TABLE IF NOT
+ * EXISTS leaves an existing table exactly as it found it. Same shape as
+ * migrateLocationColumns, and the reason is nullable for the same reason: the
+ * decisions taken before the column existed genuinely have no reason to show.
+ */
+export function migrateMatchReason(db: DatabaseSync): void {
+  ensureColumn(db, 'matches', 'reason', 'TEXT')
 }
 
 export function syncAreas(db: DatabaseSync): number {
@@ -314,23 +332,36 @@ export function putMatch(db: DatabaseSync, m: MatchInput): void {
     ? new Date().toISOString()
     : null
   db.prepare(`
-    INSERT INTO matches (place_id, customer_id, score, status, decided_at)
-    VALUES (?,?,?,?,?)
+    INSERT INTO matches (place_id, customer_id, score, status, decided_at, reason)
+    VALUES (?,?,?,?,?,?)
     ON CONFLICT(place_id) DO UPDATE SET
       customer_id=excluded.customer_id, score=excluded.score,
-      status=excluded.status, decided_at=excluded.decided_at
-  `).run(m.placeId, m.customerId, m.score, m.status, decided)
+      status=excluded.status, decided_at=excluded.decided_at,
+      reason=excluded.reason
+  `).run(m.placeId, m.customerId, m.score, m.status, decided, m.reason ?? null)
 }
 
-export function listMatches(db: DatabaseSync): MatchRow[] {
-  const rows = db.prepare('SELECT * FROM matches').all() as Record<string, unknown>[]
-  return rows.map((r) => ({
+function toMatchRow(r: Record<string, unknown>): MatchRow {
+  return {
     placeId: String(r.place_id),
     customerId: r.customer_id === null ? null : Number(r.customer_id),
     score: Number(r.score),
     status: String(r.status) as MatchStatus,
     decidedAt: (r.decided_at as string) ?? null,
-  }))
+    reason: (r.reason as string) ?? null,
+  }
+}
+
+/** One place's match. `setTag` needs the previous decision, not all of them. */
+export function getMatch(db: DatabaseSync, placeId: string): MatchRow | undefined {
+  const row = db.prepare('SELECT * FROM matches WHERE place_id = ?')
+    .get(placeId) as Record<string, unknown> | undefined
+  return row === undefined ? undefined : toMatchRow(row)
+}
+
+export function listMatches(db: DatabaseSync): MatchRow[] {
+  const rows = db.prepare('SELECT * FROM matches').all() as Record<string, unknown>[]
+  return rows.map(toMatchRow)
 }
 
 export function listPlaceScores(db: DatabaseSync): Map<string, PlaceScoreRow> {

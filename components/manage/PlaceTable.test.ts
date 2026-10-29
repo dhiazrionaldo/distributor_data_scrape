@@ -1,0 +1,65 @@
+import { describe, it, expect, vi } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+
+// The server actions pull in the database; nothing here submits anything.
+vi.mock('@/app/manage/actions', () => ({
+  setTag: vi.fn(), searchCustomers: vi.fn(), removePlace: vi.fn(),
+  revertPlace: vi.fn(), savePlace: vi.fn(),
+}))
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+// The filters live in the URL, which needs a router this renderer has not got.
+vi.mock('./useUrlParams', () => ({
+  useUrlParams: () => ({ push: () => {}, pending: false }),
+}))
+
+import { PlaceTable, type PlaceTableRow } from './PlaceTable'
+import type { PlaceTag } from './TagControl'
+
+const tagOf = (over: Partial<PlaceTag>): PlaceTag => ({
+  status: 'auto', state: 'customer-auto', customerId: 7, customerName: 'PT Kaca',
+  reason: null, decidedAt: null, ...over,
+})
+
+const row = (over: Partial<PlaceTableRow> = {}): PlaceTableRow => ({
+  placeId: 'P1', name: 'Toko Kaca', address: 'Jl. Test 1', city: 'Jakarta',
+  areaName: 'Jakarta Pusat', provinceCode: 'dki-jakarta', kind: 'retail',
+  rating: null, ratingCount: null, lat: -6.2, lng: 106.8, edited: false,
+  tag: null, ...over,
+})
+
+const html = (rows: PlaceTableRow[]) =>
+  renderToStaticMarkup(createElement(PlaceTable, {
+    rows, provinces: [{ code: 'dki-jakarta', name: 'DKI Jakarta' }],
+    total: rows.length, pageNum: 1, pages: 1, perPage: 50,
+    query: '', prov: '', kind: '', tag: '',
+  }))
+
+describe('PlaceTable', () => {
+  it('gives the reason a column of its own', () => {
+    const out = html([row()])
+    expect(out).toContain('>Alasan<')
+  })
+
+  it('prints the reason beside the status it explains', () => {
+    const out = html([row({
+      tag: tagOf({
+        status: 'rejected', state: 'prospect-rejected',
+        reason: 'Sudah tutup sejak 2025', decidedAt: '2026-10-28T01:02:07.311Z',
+      }),
+    })])
+    expect(out).toContain('Bukan Customer')
+    expect(out).toContain('Sudah tutup sejak 2025')
+  })
+
+  // Every header must have a cell under it, in both responsive variants, or
+  // the Alasan column would shift every row's remaining cells sideways.
+  it('keeps one cell per header, including the hidden-on-mobile ones', () => {
+    const out = html([row()])
+    const headers = out.match(/<th\b/g)?.length ?? 0
+    const cells = out.match(/<td\b/g)?.length ?? 0
+    // Nama usaha, Wilayah, Jenis, Rating Google, Status, Alasan, Aksi.
+    expect(headers).toBe(7)
+    expect(cells).toBe(headers)
+  })
+})

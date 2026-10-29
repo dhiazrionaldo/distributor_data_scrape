@@ -1,16 +1,31 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import type { Marker } from '@/lib/zonasi/query/summarize'
+import { REASON_MAX } from '@/lib/zonasi/manage/tagging'
 import { MapsLink } from './MapsLink'
 
 export function ReviewQueue({
-  items, onDecided,
-}: { items: Marker[]; onDecided: () => void }) {
+  items, canManage, onDecided,
+}: {
+  items: Marker[]
+  /** Whether this visitor may actually write the verdict. The queue stays
+   *  readable either way — knowing which shops need a look is not privileged —
+   *  but /api/match requires a session, so an unsigned visitor is offered the
+   *  login page instead of two buttons that can only fail. */
+  canManage: boolean
+  onDecided: () => void
+}) {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // The place whose rejection is being explained. Confirming stays one click:
+  // the customer the card names is the account of itself, while a rejection
+  // leaves nothing behind but the sentence typed here.
+  const [rejecting, setRejecting] = useState<string | null>(null)
+  const [reason, setReason] = useState('')
 
-  async function decide(m: Marker, status: 'confirmed' | 'rejected') {
+  async function decide(m: Marker, status: 'confirmed' | 'rejected', why?: string) {
     if (!m.placeId) return
     setBusy(m.placeId)
     setError(null)
@@ -22,9 +37,17 @@ export function ReviewQueue({
           placeId: m.placeId,
           customerId: m.customerId,
           status,
+          reason: why ?? null,
         }),
       })
-      if (!res.ok) throw new Error(`gagal menyimpan (${res.status})`)
+      if (!res.ok) {
+        // The route says why — an empty or over-long reason — and that is
+        // worth more to the operator than the status code.
+        const said = await res.json().catch(() => null)
+        throw new Error(said?.error ?? `gagal menyimpan (${res.status})`)
+      }
+      setRejecting(null)
+      setReason('')
       onDecided()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -81,24 +104,67 @@ export function ReviewQueue({
                 <span className="text-muted-foreground"> dari lokasi customer</span>
               </div>
             )}
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={busy === m.placeId}
-                onClick={() => void decide(m, 'confirmed')}
-                className="h-8 flex-1 rounded-md bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50"
+            {!canManage ? (
+              <Link
+                href="/manage/login"
+                className="flex h-8 items-center justify-center rounded-md border border-border text-sm text-muted-foreground hover:bg-muted"
               >
-                Customer
-              </button>
-              <button
-                type="button"
-                disabled={busy === m.placeId}
-                onClick={() => void decide(m, 'rejected')}
-                className="h-8 flex-1 rounded-md border border-border text-sm text-muted-foreground disabled:opacity-50"
-              >
-                Bukan
-              </button>
-            </div>
+                Masuk untuk konfirmasi
+              </Link>
+            ) : rejecting === m.placeId ? (
+              <div className="flex flex-col gap-2">
+                <label className="text-[11px] font-medium" htmlFor={`alasan-${m.placeId}`}>
+                  Alasan bukan Customer
+                </label>
+                <textarea
+                  id={`alasan-${m.placeId}`}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  maxLength={REASON_MAX}
+                  rows={2}
+                  autoFocus
+                  placeholder="Mis. sudah tutup, beda usaha, duplikat lokasi…"
+                  className="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-[12px] outline-none focus-visible:border-ring"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busy === m.placeId || reason.trim().length === 0}
+                    onClick={() => void decide(m, 'rejected', reason)}
+                    className="h-8 flex-1 rounded-md bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50"
+                  >
+                    Simpan
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy === m.placeId}
+                    onClick={() => { setRejecting(null); setReason(''); setError(null) }}
+                    className="h-8 flex-1 rounded-md border border-border text-sm text-muted-foreground disabled:opacity-50"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={busy === m.placeId}
+                  onClick={() => void decide(m, 'confirmed')}
+                  className="h-8 flex-1 rounded-md bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50"
+                >
+                  Customer
+                </button>
+                <button
+                  type="button"
+                  disabled={busy === m.placeId}
+                  onClick={() => { setRejecting(m.placeId); setReason(''); setError(null) }}
+                  className="h-8 flex-1 rounded-md border border-border text-sm text-muted-foreground disabled:opacity-50"
+                >
+                  Bukan
+                </button>
+              </div>
+            )}
           </div>
         ))
       )}

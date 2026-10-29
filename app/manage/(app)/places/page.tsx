@@ -156,6 +156,10 @@ export default async function PlacesPage({
                   state: markerStateOf(match, (id) => customerIds.has(id)),
                   customerId: match.customerId,
                   customerName: match.customerId === null ? null : customerName.get(match.customerId) ?? null,
+                  // Why the operator decided this, and when. Both are shown in
+                  // the Alasan column; a machine link has neither.
+                  reason: match.reason,
+                  decidedAt: match.decidedAt,
                 }
               : null,
           }
