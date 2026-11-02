@@ -8,10 +8,10 @@
 import type { GeocodeStatus, PlaceKind } from '@/lib/zonasi/types'
 import type { MatchRow } from '@/lib/zonasi/db/repository'
 import {
-  markerStateOf, isCustomerState, isSuggestion, isUndecided,
+  markerStateOf, isCustomerState, isSuggestion, isUndecided, type MarkerState,
 } from '@/lib/zonasi/matchState'
 import { isManual } from './records'
-import type { VisitVerdict } from '@/lib/zonasi/visit/verdict'
+import { hiddenFromMap, type VisitVerdict } from '@/lib/zonasi/visit/verdict'
 
 export type LocationState = 'exact' | 'approximate' | 'city' | 'missing'
 
@@ -157,27 +157,52 @@ export interface VisitSummary {
   belum: number
 }
 
-export function summarizeVisits(
-  rows: { placeId: string }[], rulings: Map<string, Ruled>,
+/**
+ * The two axes meet here. A verdict means nothing on a customer, so the three
+ * buckets are decided from the row's state as well as its ruling:
+ *
+ *  - tidakLayak: exactly the rows `hiddenFromMap` hides, so the card's number
+ *    is "places the map is actually hiding", not "places once ruled unworthy".
+ *  - layak / belum: only rows the axis applies to. A customer row renders an
+ *    em dash in the Kelayakan column; listing it under a filter would show
+ *    rows whose cell offers nothing.
+ *
+ * One predicate per bucket, shared with `filterByVerdict`.
+ */
+type VisitBucket = keyof VisitSummary
+
+function bucketOf(
+  state: MarkerState, verdict: VisitVerdict | null,
+): VisitBucket | null {
+  if (hiddenFromMap(state, verdict)) return 'tidakLayak'
+  if (isCustomerState(state)) return null
+  if (verdict === 'layak') return 'layak'
+  if (verdict === null) return 'belum'
+  return null
+}
+
+export function summarizeVisits<T extends { placeId: string }>(
+  rows: T[], rulings: Map<string, Ruled>, stateOf: (row: T) => MarkerState,
 ): VisitSummary {
   const out: VisitSummary = { layak: 0, tidakLayak: 0, belum: 0 }
   for (const r of rows) {
-    const verdict = rulings.get(r.placeId)?.verdict ?? null
-    if (verdict === 'layak') out.layak++
-    else if (verdict === 'tidak_layak') out.tidakLayak++
-    else out.belum++
+    const b = bucketOf(stateOf(r), rulings.get(r.placeId)?.verdict ?? null)
+    if (b) out[b]++
   }
   return out
 }
 
+const FILTER_BUCKET: Record<string, VisitBucket> = {
+  layak: 'layak', 'tidak-layak': 'tidakLayak', belum: 'belum',
+}
+
 export function filterByVerdict<T extends { placeId: string }>(
   rows: T[], filter: string, rulings: Map<string, Ruled>,
+  stateOf: (row: T) => MarkerState,
 ): T[] {
-  const verdictOf = (r: T) => rulings.get(r.placeId)?.verdict ?? null
-  switch (filter) {
-    case 'layak': return rows.filter((r) => verdictOf(r) === 'layak')
-    case 'tidak-layak': return rows.filter((r) => verdictOf(r) === 'tidak_layak')
-    case 'belum': return rows.filter((r) => verdictOf(r) === null)
-    default: return rows
-  }
+  const want = FILTER_BUCKET[filter]
+  if (!want) return rows
+  return rows.filter(
+    (r) => bucketOf(stateOf(r), rulings.get(r.placeId)?.verdict ?? null) === want,
+  )
 }

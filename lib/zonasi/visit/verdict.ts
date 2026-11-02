@@ -31,7 +31,8 @@ export function isVisitVerdict(v: unknown): v is VisitVerdict {
 /**
  * Whether the map must leave this place out entirely.
  *
- * The only rule, read by `query/zones.ts` and by /manage alike, so "gone from
+ * The only rule, called by `query/zones.ts`, `score/run.ts` and
+ * `lib/zonasi/manage/summary.ts`, so "gone from
  * the map" and "marked tidak layak in manage" cannot drift apart.
  *
  * A customer is never hidden, whatever the ruling says. The ruling is about

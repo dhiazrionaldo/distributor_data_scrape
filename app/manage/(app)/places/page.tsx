@@ -47,10 +47,12 @@ export default async function PlacesPage({
   // Cards follow search, province and type; the tag is what a card click adds.
   const scoped = filterRows(listPlaces(db), { q, prov: prov || null })
     .filter((p) => !kind || p.kind === kind)
+  const stateOf = (p: { placeId: string }) =>
+    markerStateOf(matchByPlace.get(p.placeId), (id) => customerIds.has(id))
   const s = summarizePlaces(scoped, matchByPlace, customerIds)
-  const v = summarizeVisits(scoped, rulings)
+  const v = summarizeVisits(scoped, rulings, stateOf)
   const page = paginate(
-    filterByVerdict(filterPlaces(scoped, tag, matchByPlace, customerIds), kelayakan, rulings),
+    filterByVerdict(filterPlaces(scoped, tag, matchByPlace, customerIds), kelayakan, rulings, stateOf),
     Number(sp.page ?? 1),
     PER_PAGE,
   )

@@ -426,7 +426,22 @@ describe('visit_rulings', () => {
       decidedAt: '2026-11-02T02:00:00.000Z',
     })))
     expect(n).toBe(3)
-    expect(latestVisitRulings(db).size).toBe(3)
+    const inForce = latestVisitRulings(db)
+    expect(inForce.size).toBe(3)
+    expect([...inForce.values()].map((x) => x.decidedAt))
+      .toEqual(Array(3).fill('2026-11-02T02:00:00.000Z'))
+  })
+
+  // latestVisitRulings resolves by MAX(id), not by timestamp: two rulings
+  // with an identical decidedAt must still have a defined winner.
+  it('keeps the later-inserted ruling when two share one decidedAt', () => {
+    seed()
+    const decidedAt = '2026-11-02T05:00:00.000Z'
+    putVisitRulings(db, [{ placeId: PLACE, verdict: 'tidak_layak', reason: 'pertama', decidedAt }])
+    putVisitRulings(db, [{ placeId: PLACE, verdict: 'layak', reason: 'kedua', decidedAt }])
+    const inForce = latestVisitRulings(db).get(PLACE)!
+    expect(inForce.verdict).toBe('layak')
+    expect(inForce.reason).toBe('kedua')
   })
 
   // The whole point of one transaction: a half-applied bulk decision would

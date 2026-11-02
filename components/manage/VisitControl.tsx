@@ -130,13 +130,16 @@ export function useVisitAction(placeIds: string[]) {
  * Mounted only while open, so every open starts from an empty box.
  */
 export function VisitReasonDialog({
-  placeIds, placeName, verdict, onDone,
+  placeIds, placeName, verdict, onDone, onSaved,
 }: {
   placeIds: string[]
   /** One place's name, or "N lokasi" for a selection. */
   placeName: string
   verdict: VisitVerdict
+  /** Fires on every close, including Batal and Esc. */
   onDone: () => void
+  /** Fires only after a successful write, just before `onDone`. */
+  onSaved?: () => void
 }) {
   const [reason, setReason] = useState('')
   const { apply, pending } = useVisitAction(placeIds)
@@ -152,7 +155,7 @@ export function VisitReasonDialog({
     void apply(verdict, reason).then((res) => {
       // A failure keeps the dialog open with the text intact: the operator
       // either has something to fix, or has typing worth not losing.
-      if (res.ok) onDone()
+      if (res.ok) { onSaved?.(); onDone() }
     })
   }
 
@@ -329,7 +332,8 @@ export function SelectionBar({
           placeIds={placeIds}
           placeName={`${placeIds.length} lokasi`}
           verdict={asking}
-          onDone={() => { setAsking(null); onDone() }}
+          onDone={() => setAsking(null)}
+          onSaved={onDone}
         />
       )}
     </div>
@@ -347,11 +351,19 @@ export function VisitHistoryDialog({
   onDone: () => void
 }) {
   const [rows, setRows] = useState<PlaceVisit[] | null>(null)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
-    void visitHistory(placeId).then((h) => setRows(h.map((r) => ({
-      verdict: r.verdict, reason: r.reason, decidedAt: r.decidedAt,
-    }))))
+    let cancelled = false
+    visitHistory(placeId)
+      .then((h) => {
+        if (cancelled) return
+        setRows(h.map((r) => ({
+          verdict: r.verdict, reason: r.reason, decidedAt: r.decidedAt,
+        })))
+      })
+      .catch(() => { if (!cancelled) setFailed(true) })
+    return () => { cancelled = true }
   }, [placeId])
 
   return (
@@ -362,7 +374,9 @@ export function VisitHistoryDialog({
           <DialogDescription>{placeName}</DialogDescription>
         </DialogHeader>
 
-        {rows === null ? (
+        {failed ? (
+          <p className="text-sm text-destructive">Gagal memuat riwayat.</p>
+        ) : rows === null ? (
           <p className="text-sm text-muted-foreground">Memuat…</p>
         ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">Belum ada keputusan.</p>

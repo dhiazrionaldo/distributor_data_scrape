@@ -4,6 +4,7 @@ import {
   summarizePlaces, filterPlaces, PLACE_TAGS,
   filterByVerdict, summarizeVisits, VISIT_FILTERS,
 } from './summary'
+import type { MarkerState } from '@/lib/zonasi/matchState'
 import type { VisitVerdict } from '@/lib/zonasi/visit/verdict'
 import type { MatchRow } from '@/lib/zonasi/db/repository'
 import type { PlaceKind } from '@/lib/zonasi/types'
@@ -262,21 +263,23 @@ describe('filterPlaces — matches naming a deleted customer', () => {
 const rulingMap = (entries: [string, VisitVerdict][]) =>
   new Map(entries.map(([placeId, verdict]) => [placeId, { verdict }]))
 
+const prospect = () => 'prospect-none' as const
+
 describe('summarizeVisits', () => {
   const rows = [{ placeId: 'a' }, { placeId: 'b' }, { placeId: 'c' }, { placeId: 'd' }]
   const rulings = rulingMap([['a', 'layak'], ['b', 'tidak_layak'], ['c', 'tidak_layak']])
 
   it('counts each verdict and what is left undecided', () => {
-    expect(summarizeVisits(rows, rulings)).toEqual({ layak: 1, tidakLayak: 2, belum: 1 })
+    expect(summarizeVisits(rows, rulings, prospect)).toEqual({ layak: 1, tidakLayak: 2, belum: 1 })
   })
 
   // The invariant this file is built around: a card that says 2 and filters to
   // 1 teaches the operator to stop trusting every card on the page.
   it('agrees with the filter its card links to', () => {
-    const s = summarizeVisits(rows, rulings)
-    expect(filterByVerdict(rows, 'layak', rulings)).toHaveLength(s.layak)
-    expect(filterByVerdict(rows, 'tidak-layak', rulings)).toHaveLength(s.tidakLayak)
-    expect(filterByVerdict(rows, 'belum', rulings)).toHaveLength(s.belum)
+    const s = summarizeVisits(rows, rulings, prospect)
+    expect(filterByVerdict(rows, 'layak', rulings, prospect)).toHaveLength(s.layak)
+    expect(filterByVerdict(rows, 'tidak-layak', rulings, prospect)).toHaveLength(s.tidakLayak)
+    expect(filterByVerdict(rows, 'belum', rulings, prospect)).toHaveLength(s.belum)
   })
 })
 
@@ -285,15 +288,40 @@ describe('filterByVerdict', () => {
   const rulings = rulingMap([['a', 'tidak_layak']])
 
   it('returns every row when no filter is set', () => {
-    expect(filterByVerdict(rows, '', rulings)).toHaveLength(2)
-    expect(filterByVerdict(rows, 'nonsense', rulings)).toHaveLength(2)
+    expect(filterByVerdict(rows, '', rulings, prospect)).toHaveLength(2)
+    expect(filterByVerdict(rows, 'nonsense', rulings, prospect)).toHaveLength(2)
   })
 
   it('finds the hidden rows by their URL spelling', () => {
-    expect(filterByVerdict(rows, 'tidak-layak', rulings).map((r) => r.placeId)).toEqual(['a'])
+    expect(filterByVerdict(rows, 'tidak-layak', rulings, prospect).map((r) => r.placeId)).toEqual(['a'])
   })
 
   it('offers exactly the three filters the page links to', () => {
     expect([...VISIT_FILTERS]).toEqual(['layak', 'tidak-layak', 'belum'])
+  })
+})
+
+describe('Kelayakan counts on customer rows', () => {
+  const rows = [{ placeId: 'p' }, { placeId: 'c1' }, { placeId: 'c2' }, { placeId: 'x' }]
+  const states: Record<string, MarkerState> = {
+    p: 'prospect-none', c1: 'customer-confirmed', c2: 'customer-auto', x: 'prospect-none',
+  }
+  const stateOf = (r: { placeId: string }) => states[r.placeId]
+  // c1: ruled unworthy before becoming a customer. c2: never ruled.
+  const rulings = rulingMap([['p', 'tidak_layak'], ['c1', 'tidak_layak']])
+
+  it('counts a tidak_layak customer in neither tidakLayak nor belum', () => {
+    expect(summarizeVisits(rows, rulings, stateOf)).toEqual({ layak: 0, tidakLayak: 1, belum: 1 })
+  })
+
+  it('does not count an unruled customer as belum', () => {
+    expect(filterByVerdict(rows, 'belum', rulings, stateOf).map((r) => r.placeId)).toEqual(['x'])
+  })
+
+  it('card and filter still agree, and tidakLayak is what the map hides', () => {
+    const s = summarizeVisits(rows, rulings, stateOf)
+    expect(filterByVerdict(rows, 'layak', rulings, stateOf)).toHaveLength(s.layak)
+    expect(filterByVerdict(rows, 'tidak-layak', rulings, stateOf).map((r) => r.placeId)).toEqual(['p'])
+    expect(filterByVerdict(rows, 'belum', rulings, stateOf)).toHaveLength(s.belum)
   })
 })
