@@ -139,7 +139,7 @@ export const REASON_COPY: Record<ReasonChoice, {
   save: string
 }> = {
   customer: {
-    title: 'Tandai sebagai Customer MKR',
+    title: 'Tandai sebagai Customer MGF',
     label: 'Alasan (opsional)',
     placeholder: 'Mis. cocok dengan data ERP, dikonfirmasi saat kunjungan…',
     save: 'Tandai Customer',
@@ -274,7 +274,7 @@ export function TagStatus({
   if (tag?.state === 'customer-confirmed') {
     return (
       <div className="min-w-0">
-        <StatusDot color="var(--marker-customer)" label="Customer MKR" />
+        <StatusDot color="var(--marker-customer)" label="Customer MGF" />
         {tag.customerName && (
           <div className="mt-0.5 truncate pl-3.5 text-xs text-muted-foreground">{tag.customerName}</div>
         )}

@@ -94,7 +94,7 @@ export default async function PlacesPage({
             active={tag === 'prospek'}
           />
           <StatCard
-            label="MKR Customer"
+            label="MGF Customer"
             value={s.customer}
             icon={UserCheck}
             tone="good"

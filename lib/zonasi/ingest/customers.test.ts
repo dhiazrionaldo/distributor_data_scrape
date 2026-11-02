@@ -4,7 +4,7 @@ import { readCustomers, normalizeCompanyName } from './customers'
 
 const FIXTURE = path.resolve(
   process.cwd(),
-  'lib/data_ref/Data Customer Lokal MKR.xlsx',
+  'lib/data_ref/Data Customer Lokal MGF.xlsx',
 )
 
 describe('normalizeCompanyName', () => {

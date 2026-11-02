@@ -16,7 +16,7 @@ const ALLOWED: MatchStatus[] = ['confirmed', 'rejected']
  * would produce rejections the manage screen refuses to create but still has
  * to display, with the Alasan column permanently empty for them. And the
  * caller must be signed in: the map itself is public, but deciding that a
- * place is or is not an MKR customer is a management decision, and this route
+ * place is or is not an MGF customer is a management decision, and this route
  * was the one door into `matches` that anyone could push open.
  *
  * The map's queue hides its buttons from a visitor who is not signed in

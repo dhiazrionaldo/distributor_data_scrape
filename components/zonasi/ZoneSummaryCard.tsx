@@ -218,7 +218,7 @@ function ZoneChip({
         'border-border px-3 text-left hover:bg-muted focus-visible:outline-2 ' +
         'focus-visible:-outline-offset-2 focus-visible:outline-ring'
       }
-      // Whitespace — demand with no MKR presence — carries a violet edge, the
+      // Whitespace — demand with no MGF presence — carries a violet edge, the
       // same fact the map's violet fill encodes.
       style={
         row.whitespace

@@ -25,9 +25,9 @@ const reasonHtml = (tag: PlaceTag | null) =>
 
 
 describe('TagStatus', () => {
-  it('shows a live confirmed match as Customer MKR', () => {
+  it('shows a live confirmed match as Customer MGF', () => {
     const out = html(tagOf({ status: 'confirmed', state: 'customer-confirmed' }))
-    expect(out).toContain('Customer MKR')
+    expect(out).toContain('Customer MGF')
     expect(out).toContain('var(--marker-customer)')
   })
 
@@ -38,7 +38,7 @@ describe('TagStatus', () => {
     const out = html(tagOf({
       status: 'confirmed', state: 'prospect-none', customerId: 99, customerName: null,
     }))
-    expect(out).not.toContain('Customer MKR')
+    expect(out).not.toContain('Customer MGF')
     expect(out).not.toContain('var(--marker-customer)')
     expect(out).toContain('Belum dikonfirmasi')
   })
@@ -140,7 +140,7 @@ describe('confirmableCustomer', () => {
     }))).toBeNull()
   })
 
-  // The row menu stopped offering "Tandai Customer MKR…" precisely because
+  // The row menu stopped offering "Tandai Customer MGF…" precisely because
   // these rows carry a Konfirmasi button one column over. The menu is a portal
   // this renderer cannot see, so what is pinned here is the other half: the
   // button appears for exactly the rows confirmableCustomer answers for, and
@@ -175,7 +175,7 @@ describe('REASON_COPY', () => {
   })
 
   it('words both titles the way the Status cell and the cards do', () => {
-    expect(REASON_COPY.customer.title).toContain('Customer MKR')
+    expect(REASON_COPY.customer.title).toContain('Customer MGF')
     expect(REASON_COPY.prospek.title).toContain('bukan Customer')
   })
 })

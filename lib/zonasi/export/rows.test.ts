@@ -174,9 +174,9 @@ describe('EXPORT_COLUMNS', () => {
 
 describe('the status and reason columns', () => {
   it.each([
-    ['customer-confirmed', 'Customer MKR (dikonfirmasi)'],
-    ['customer-auto', 'Customer MKR (perlu konfirmasi)'],
-    ['customer-review', 'Customer MKR (perlu dicek)'],
+    ['customer-confirmed', 'Customer MGF (dikonfirmasi)'],
+    ['customer-auto', 'Customer MGF (perlu konfirmasi)'],
+    ['customer-review', 'Customer MGF (perlu dicek)'],
     ['prospect-rejected', 'Prospek (bukan Customer)'],
     ['prospect-none', 'Prospek'],
   ] as const)('says %s as "%s"', (state, label) => {
@@ -188,7 +188,7 @@ describe('the status and reason columns', () => {
   // misstate the business.
   it('does not call a customer with no scraped place a prospect', () => {
     const row = toExportRow(marker({ source: 'customer', kind: 'customer', state: 'prospect-none' }))
-    expect(row.status).toBe('Customer MKR (data ERP)')
+    expect(row.status).toBe('Customer MGF (data ERP)')
     expect(row.status).not.toContain('Prospek')
   })
 

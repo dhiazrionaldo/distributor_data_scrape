@@ -65,7 +65,7 @@ export interface Marker {
  * Which categories an area holds. Drives the zone fill, because at the
  * national view individual dots are too small to read.
  *
- * 'prospect' is exactly the whitespace case — demand with no MKR presence —
+ * 'prospect' is exactly the whitespace case — demand with no MGF presence —
  * so the two are the same fact and the fill carries it.
  */
 export type Presence = 'none' | 'customer' | 'prospect' | 'both'
@@ -85,7 +85,7 @@ export interface AreaSummary {
   prospects: number
   /** Shade index 0–5, driven by prospects. See ./bins. */
   bin: number
-  /** Prospects but no customers: proven demand, no MKR presence. */
+  /** Prospects but no customers: proven demand, no MGF presence. */
   whitespace: boolean
   presence: Presence
 }

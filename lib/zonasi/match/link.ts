@@ -5,7 +5,7 @@ import type { MatchStatus } from '@/lib/zonasi/types'
  * dataset this map was built on. Carried over unchanged to ceramics: the
  * thresholds describe how Indonesian company names vary — legal forms, word
  * order, branch suffixes — which is a property of the naming, not the product.
- * Re-check them against a MKR scrape once one has run.
+ * Re-check them against a MGF scrape once one has run.
  *
  * Above AUTO: link without asking. Between the two: send to the review queue.
  * Below REVIEW: no row at all.
@@ -23,7 +23,7 @@ export const REVIEW_THRESHOLD = 0.55
  * and once violet, and inflates the untapped-prospect count with our own site.
  *
  * Ceramics has the same shape wherever one buyer trades under several branch
- * names at one address, which the MKR customer file has in quantity: 454
+ * names at one address, which the MGF customer file has in quantity: 454
  * customer codes across only 280 distinct names.
  *
  * Proximity only ever raises a pair to REVIEW, never to auto: an industrial

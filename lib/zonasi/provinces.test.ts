@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { allProvinces, resolveProvince, provinceName } from './provinces'
 
-// Every distinct `Region Name` in Data Customer Lokal MKR.xlsx (34 values),
+// Every distinct `Region Name` in Data Customer Lokal MGF.xlsx (34 values),
 // ordered by how many rows carry each. Three are not province names as the
 // GeoJSON spells them and resolve only through the alias table or the suffix
 // scan: 'Irian Jaya' (pre-2002), 'DI Aceh (NAD)', 'Bangka Belitung'.
@@ -54,7 +54,7 @@ describe('resolveProvince', () => {
   })
 
   it('resolves the pre-2002 Irian Jaya to Papua', () => {
-    // The MKR file still uses the old umbrella name for its Jayapura rows,
+    // The MGF file still uses the old umbrella name for its Jayapura rows,
     // alongside modern 'Papua' and 'Papua Barat' on other rows.
     expect(provinceName(resolveProvince('Irian Jaya')!)).toBe('Papua')
   })

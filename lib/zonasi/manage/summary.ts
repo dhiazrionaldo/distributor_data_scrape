@@ -91,7 +91,7 @@ export interface PlaceSummary {
    * rule comes from lib/zonasi/matchState.ts, so there is nothing to mirror.
    */
   prospects: number
-  /** Human-confirmed as an MKR customer. */
+  /** Human-confirmed as an MGF customer. */
   customer: number
   /** Human-confirmed as not a customer. */
   rejected: number

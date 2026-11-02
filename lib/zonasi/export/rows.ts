@@ -67,21 +67,21 @@ export const EXPORT_COLUMNS: ExportColumn[] = [
  * state cannot slip in unlabelled.
  */
 const STATUS_LABEL: Record<MarkerState, string> = {
-  'customer-confirmed': 'Customer MKR (dikonfirmasi)',
-  'customer-auto': 'Customer MKR (perlu konfirmasi)',
-  'customer-review': 'Customer MKR (perlu dicek)',
+  'customer-confirmed': 'Customer MGF (dikonfirmasi)',
+  'customer-auto': 'Customer MGF (perlu konfirmasi)',
+  'customer-review': 'Customer MGF (perlu dicek)',
   'prospect-rejected': 'Prospek (bukan Customer)',
   'prospect-none': 'Prospek',
 }
 
 /**
- * A marker drawn from the customer registry is an MKR customer by its own
+ * A marker drawn from the customer registry is an MGF customer by its own
  * record — there is no scraped place, so no match to rule on. Its state is
  * 'prospect-none' because it has no `matches` row, which STATUS_LABEL would
  * print as "Prospek": true of the state, flatly wrong about the business.
  */
 export function exportStatus(marker: Marker): string {
-  if (marker.source === 'customer') return 'Customer MKR (data ERP)'
+  if (marker.source === 'customer') return 'Customer MGF (data ERP)'
   return STATUS_LABEL[marker.state]
 }
 

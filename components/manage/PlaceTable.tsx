@@ -42,7 +42,7 @@ const KINDS: PlaceKind[] = ['distributor', 'processor', 'retail', 'unknown']
 
 export const TAG_FILTER_LABEL: Record<string, string> = {
   prospek: 'Prospek',
-  customer: 'Customer MKR',
+  customer: 'Customer MGF',
   saran: 'Perlu konfirmasi',
   belum: 'Belum dikonfirmasi',
   bukan: 'Bukan Customer',
@@ -61,7 +61,7 @@ type Pending =
  * reads "Belum dikonfirmasi" in the cell, while the menu went on offering to
  * change a customer that is not there.
  *
- * The labels are the Status cell's own words ("Customer MKR", "bukan
+ * The labels are the Status cell's own words ("Customer MGF", "bukan
  * Customer") rather than a third vocabulary. The previous ones said the
  * opposite of what they did: "Prospect Customer" opened the picker that marks
  * a place AS a customer, and "Bukan Prospect Customer" wrote the rejection.
