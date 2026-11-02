@@ -49,6 +49,31 @@ export type ReasonResult =
   | { ok: false; error: string }
 
 /**
+ * The text half of a reason check, with no opinion about what is being
+ * decided: trim, reject empty, reject over REASON_MAX.
+ *
+ * Shared by `validateReason` here and `validateVisitReason` in
+ * `lib/zonasi/visit/verdict.ts`. Two copies of "trim and measure" is how the
+ * tag dialog and the kelayakan dialog would end up disagreeing about what a
+ * 501-character reason is.
+ */
+export function validateReasonText(
+  raw: unknown, opts: { required: boolean; missingError?: string },
+): ReasonResult {
+  const reason = typeof raw === 'string' && raw.trim().length ? raw.trim() : null
+
+  if (reason === null) {
+    return opts.required
+      ? { ok: false, error: opts.missingError ?? 'Alasan wajib diisi.' }
+      : { ok: true, reason: null }
+  }
+  if (reason.length > REASON_MAX) {
+    return { ok: false, error: `Alasan terlalu panjang (maksimal ${REASON_MAX} karakter).` }
+  }
+  return { ok: true, reason }
+}
+
+/**
  * Validates the free-text reason attached to one tag decision.
  *
  * Shared by `setTag` and `/api/match` so the map's review queue cannot record
@@ -62,17 +87,10 @@ export function validateReason(tag: TagChoice, raw: unknown): ReasonResult {
   // ruling out explicitly.
   if (tag === 'belum') return { ok: true, reason: null }
 
-  const reason = typeof raw === 'string' && raw.trim().length ? raw.trim() : null
-
-  if (reason === null) {
-    return requiresReason(tag)
-      ? { ok: false, error: 'Alasan wajib diisi untuk menandai bukan Customer.' }
-      : { ok: true, reason: null }
-  }
-  if (reason.length > REASON_MAX) {
-    return { ok: false, error: `Alasan terlalu panjang (maksimal ${REASON_MAX} karakter).` }
-  }
-  return { ok: true, reason }
+  return validateReasonText(raw, {
+    required: requiresReason(tag),
+    missingError: 'Alasan wajib diisi untuk menandai bukan Customer.',
+  })
 }
 
 /** What `setTag` reports back, so the UI can say what actually happened. */

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  resolveCustomerId, requiresReason, validateReason, REASON_MAX,
+  resolveCustomerId, requiresReason, validateReason, validateReasonText, REASON_MAX,
 } from './tagging'
 
 describe('resolveCustomerId', () => {
@@ -90,5 +90,23 @@ describe('validateReason', () => {
   // one and dropping it silently would be worse than ignoring it outright.
   it('drops a reason given with "belum"', () => {
     expect(validateReason('belum', 'apa pun')).toEqual({ ok: true, reason: null })
+  })
+})
+
+describe('validateReasonText', () => {
+  it('reports the caller\'s missing-message when a reason is required', () => {
+    expect(validateReasonText('', { required: true, missingError: 'kosong' }))
+      .toEqual({ ok: false, error: 'kosong' })
+  })
+
+  it('falls back to a generic message when none is given', () => {
+    expect(validateReasonText(null, { required: true })).toEqual({
+      ok: false, error: 'Alasan wajib diisi.',
+    })
+  })
+
+  it('accepts absence when not required, and still measures length', () => {
+    expect(validateReasonText(null, { required: false })).toEqual({ ok: true, reason: null })
+    expect(validateReasonText('x'.repeat(REASON_MAX + 1), { required: false }).ok).toBe(false)
   })
 })
