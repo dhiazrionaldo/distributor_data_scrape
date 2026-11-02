@@ -711,12 +711,12 @@ git commit -m "feat(map): leave out the prospects a human ruled not worth visiti
 
 - [ ] **Step 1: Write the failing test**
 
-Add to `lib/zonasi/score/run.test.ts`, extending its repository import with `putVisitRulings` (match the file's existing fixture helpers for seeding places):
+Add to `lib/zonasi/score/run.test.ts`. Extend its repository import with `putVisitRulings`, and its `./run` import with `countStale` (the file imports only `scorePlaces` and `ScoreClient` today). The file's existing `place(placeId)` helper builds a `PlaceInput`; `countStale` reads `listPlaces`, so a fixture needs no location.
 
 ```ts
   it('does not count a place a human ruled not worth visiting', () => {
     // Two unscored prospects; one of them already ruled out.
-    seedPlaces(['s1', 's2'])
+    upsertPlaces(db, [place('s1'), place('s2')])
     putVisitRulings(db, [{
       placeId: 's2', verdict: 'tidak_layak', reason: 'sudah tutup',
       decidedAt: '2026-11-02T00:00:00.000Z',
@@ -725,7 +725,7 @@ Add to `lib/zonasi/score/run.test.ts`, extending its repository import with `put
   })
 
   it('reaches a ruled-out place when a human forces it', () => {
-    seedPlaces(['s1'])
+    upsertPlaces(db, [place('s1')])
     putVisitRulings(db, [{
       placeId: 's1', verdict: 'tidak_layak', reason: 'sudah tutup',
       decidedAt: '2026-11-02T00:00:00.000Z',
@@ -734,7 +734,6 @@ Add to `lib/zonasi/score/run.test.ts`, extending its repository import with `put
   })
 ```
 
-`seedPlaces` stands for whatever the file already uses to insert places with a location — reuse it rather than adding another helper.
 
 - [ ] **Step 2: Run the test to verify it fails**
 
@@ -1334,7 +1333,7 @@ export function VisitCell({
 - [ ] **Step 4: Run the test to verify it passes**
 
 Run: `npx vitest run components/manage/VisitControl.test.ts`
-Expected: PASS. If the date assertion fails, check what `shortDate` formats `2026-11-02T01:00:00.000Z` to in `lib/zonasi/client/shortDate.ts` and assert that exact string instead of `'2 Nov'`.
+Expected: PASS. `shortDate` formats that timestamp as `2 Nov 2026` (`Intl` with `id-ID`, day numeric / month short / year numeric), which is why `toContain('2 Nov')` holds.
 
 - [ ] **Step 5: Commit**
 
