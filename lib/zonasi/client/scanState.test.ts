@@ -16,7 +16,7 @@ describe('scanState', () => {
     const s = at('idle')
     expect(s.busy).toBe(false)
     expect(s.canStart).toBe(true)
-    expect(s.label).toBe('Pindai')
+    expect(s.label).toBe('Scan ulang')
   })
 
   it('shows the cost before spending anything', () => {
