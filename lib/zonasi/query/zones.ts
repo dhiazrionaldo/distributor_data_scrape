@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { listCustomers, listPlaces, listMatches, latestRun, listPlaceScores } from '@/lib/zonasi/db/repository'
+import { listCustomers, listPlaces, listMatches, latestRun, listPlaceScores, latestVisitRulings } from '@/lib/zonasi/db/repository'
+import { hiddenFromMap } from '@/lib/zonasi/visit/verdict'
 import { markerStateOf, isCustomerState } from '@/lib/zonasi/matchState'
 import { originOf } from '@/lib/zonasi/origin'
 import { metresBetween } from '@/lib/zonasi/match/link'
@@ -28,6 +29,7 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
   const places = listPlaces(db)
   const matches = listMatches(db)
   const scores = listPlaceScores(db)
+  const rulings = latestVisitRulings(db)
 
   const byPlace = new Map(matches.map((m) => [m.placeId, m]))
   const customerById = new Map(customers.map((c) => [c.id, c]))
@@ -40,6 +42,13 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
   for (const p of places) {
     const m = byPlace.get(p.placeId)
     const state = markerStateOf(m, (id) => customerById.has(id))
+    // Dropped before the marker exists, not filtered later: `provinces`, the
+    // AreaList counts and `whitespaceCount` are all derived from `markers` by
+    // summarize(), so leaving it out here is what keeps every number honest.
+    // hiddenFromMap refuses customer states, so this can never remove a
+    // customer, never disturb `coveredCustomers`, and never move reviewCount.
+    const ruling = rulings.get(p.placeId) ?? null
+    if (hiddenFromMap(state, ruling?.verdict ?? null)) continue
     const linked = isCustomerState(state) && m?.customerId != null
       ? customerById.get(m.customerId) ?? null
       : null
@@ -86,6 +95,8 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       // its row in the database but stops showing it: the card for a customer
       // is about the customer, not about a guess at a shop's trade.
       score: linked ? null : scoreOf(scores.get(p.placeId)),
+      visitVerdict: linked ? null : ruling?.verdict ?? null,
+      visitReason: linked ? null : ruling?.reason ?? null,
     })
   }
 
@@ -132,6 +143,9 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
       approximate: c.geocodeStatus !== 'exact',
       needsReview: false,
       score: null,
+      // A customer with no scraped place has no prospecting decision to carry.
+      visitVerdict: null,
+      visitReason: null,
     })
   }
 

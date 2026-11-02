@@ -14,6 +14,7 @@ import type { AreaLevel, LocatedKind, PlaceKind, ProvinceCode } from '@/lib/zona
 import type { Origin } from '@/lib/zonasi/origin'
 import type { MarkerState } from '@/lib/zonasi/matchState'
 import type { MarkerScore } from '@/lib/zonasi/score/contract'
+import type { VisitVerdict } from '@/lib/zonasi/visit/verdict'
 
 export interface Marker {
   id: string
@@ -59,6 +60,16 @@ export interface Marker {
   /** The AI judgement, or null when this prospect has not been scored yet.
    *  Always null on a customer marker: there is no scrape row to judge. */
   score: MarkerScore | null
+  /** The human ruling in force on whether this place is worth a visit, or
+   *  null when nobody has ruled. In practice only 'layak' ever reaches the
+   *  browser: `buildZonesPayload` drops the unworthy before the marker is
+   *  built. Always null on a customer marker, which has nothing to rule on. */
+  visitVerdict: VisitVerdict | null
+  /** Why that ruling was made, as typed on /manage/places. Mandatory there,
+   *  so it is non-null whenever `visitVerdict` is. Not to be read as
+   *  `matchReason` (why a match was accepted or rejected) or as
+   *  `score.reason` (the AI's note). */
+  visitReason: string | null
 }
 
 /**

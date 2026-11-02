@@ -36,6 +36,8 @@ export function makeMarker(patch: Partial<Marker> = {}): Marker {
     matchReason: null,
     matchMetres: null,
     score: null,
+    visitVerdict: null,
+    visitReason: null,
     ...patch,
   }
 }

@@ -37,6 +37,8 @@ function marker(over: Partial<Marker> = {}): Marker {
     matchReason: null,
     matchMetres: null,
     score: null,
+    visitVerdict: null,
+    visitReason: null,
     ...over,
   }
 }

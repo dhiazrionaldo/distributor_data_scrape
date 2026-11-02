@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite'
 import {
   openDb, migrate, upsertCustomers, upsertPlaces, putMatch,
   setCustomerGeocode, listCustomers, setPlaceLocation, setCustomerLocation,
-  putPlaceScores,
+  putPlaceScores, putVisitRulings,
 } from '@/lib/zonasi/db/repository'
 import { childrenOf } from '@/lib/zonasi/geo/areas'
 import { buildZonesPayload, summarize } from './zones'
@@ -136,6 +136,72 @@ describe('buildZonesPayload', () => {
     expect(p.provinces.find((x) => x.code === JKT)!.prospects).toBe(1)
   })
 
+  it('drops a prospect ruled unworthy, and stops counting it', () => {
+    addPlaces(['p1', 'p2'])
+    putVisitRulings(db, [{
+      placeId: 'p2', verdict: 'tidak_layak', reason: 'sudah tutup',
+      decidedAt: '2026-11-02T00:00:00.000Z',
+    }])
+
+    const p = buildZonesPayload(db)
+    expect(p.markers.map((m) => m.placeId)).toEqual(['p1'])
+    expect(p.provinces.find((x) => x.code === JKT)!.prospects).toBe(1)
+  })
+
+  // Whitespace is "prospects but no customers", and it drives the violet edge
+  // on the zone fill. A province whose only prospect was ruled out is not
+  // whitespace any more — it is a province with nothing worth visiting.
+  it('clears whitespace when the last worthy prospect is ruled out', () => {
+    addPlaces(['p1'])
+    putVisitRulings(db, [{
+      placeId: 'p1', verdict: 'tidak_layak', reason: 'tukang kaca rumahan',
+      decidedAt: '2026-11-02T00:00:00.000Z',
+    }])
+
+    const p = buildZonesPayload(db)
+    expect(p.markers).toHaveLength(0)
+    expect(p.provinces.find((x) => x.code === JKT)!.whitespace).toBe(false)
+    expect(p.whitespaceCount).toBe(0)
+  })
+
+  it('carries a worthy ruling and its reason to the marker', () => {
+    addPlaces(['p1'])
+    putVisitRulings(db, [{
+      placeId: 'p1', verdict: 'layak', reason: '340 ulasan, dekat gudang',
+      decidedAt: '2026-11-02T00:00:00.000Z',
+    }])
+
+    const m = buildZonesPayload(db).markers[0]
+    expect(m.visitVerdict).toBe('layak')
+    expect(m.visitReason).toBe('340 ulasan, dekat gudang')
+  })
+
+  it('leaves both fields null when nobody has ruled', () => {
+    addPlaces(['p1'])
+    const m = buildZonesPayload(db).markers[0]
+    expect(m.visitVerdict).toBeNull()
+    expect(m.visitReason).toBeNull()
+  })
+
+  // A place can be ruled unworthy and later confirmed as a customer. The
+  // customer must stay on the map: the ruling was about prospecting.
+  it('keeps a customer on the map despite an unworthy ruling', () => {
+    upsertCustomers(db, [cust('C1')])
+    addPlaces(['p1'])
+    putMatch(db, {
+      placeId: 'p1', customerId: listCustomers(db)[0].id, score: 1, status: 'confirmed',
+    })
+    putVisitRulings(db, [{
+      placeId: 'p1', verdict: 'tidak_layak', reason: 'ruled before the link',
+      decidedAt: '2026-11-02T00:00:00.000Z',
+    }])
+
+    const p = buildZonesPayload(db)
+    expect(p.markers).toHaveLength(1)
+    expect(p.markers[0].kind).toBe('customer')
+    expect(p.provinces.find((x) => x.code === JKT)!.customers).toBe(1)
+  })
+
   describe('score', () => {
     const scoreRow = (placeId: string) => ({
       placeId, businessType: 'distributor' as const, typeConfidence: 90,
@@ -200,7 +266,8 @@ describe('summarize', () => {
     customerCode: null, placeKind: null, address: null, phone: null, website: null,
     rating: null, ratingCount: null, rawTypes: [], approximate: false,
     needsReview: false, origin: 'scrape', state: 'prospect-none',
-    matchReason: null, matchMetres: null, score: null, ...over,
+    matchReason: null, matchMetres: null, score: null,
+    visitVerdict: null, visitReason: null, ...over,
   })
 
   it('flags an area with prospects and no customers as whitespace', () => {
