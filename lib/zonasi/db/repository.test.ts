@@ -6,7 +6,8 @@ import {
   startRun, finishRun, latestRun,
   markProvinceScraped, staleProvinces, ScrapeInProgressError,
   syncAreas, listAreas, setCustomerLocation, setPlaceLocation,
-  listPlaceScores, putPlaceScores, type PlaceInput,
+  listPlaceScores, putPlaceScores,
+  latestVisitRulings, listVisitRulingHistory, putVisitRulings, type PlaceInput,
 } from './repository'
 import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
 
@@ -360,5 +361,95 @@ describe('place scores', () => {
 
   it('returns an empty map when nothing is scored', () => {
     expect(listPlaceScores(db).size).toBe(0)
+  })
+})
+
+describe('visit_rulings', () => {
+  const PLACE = 'vr1'
+  // Local helper: the file's other `place` helpers live inside other describe
+  // blocks and are not in scope here. Same literal shape as seed() below.
+  const place = (placeId: string) => ({
+    placeId, name: 'TOKO KACA', nameNorm: 'TOKO KACA',
+    address: null, city: 'JAKARTA', provinceCode: JKT,
+    lat: -6.2, lng: 106.8, phone: null, website: null,
+    rating: null, ratingCount: null, rawTypes: [], kind: 'unknown',
+  } as PlaceInput)
+  // The table has a foreign key to places and openDb turns foreign_keys ON,
+  // so a ruling needs a place to point at.
+  const seed = () => upsertPlaces(db, [{
+    placeId: PLACE, name: 'TOKO KACA', nameNorm: 'TOKO KACA',
+    address: null, city: 'JAKARTA', provinceCode: JKT,
+    lat: -6.2, lng: 106.8, phone: null, website: null,
+    rating: null, ratingCount: null, rawTypes: [], kind: 'unknown',
+  } as PlaceInput])
+
+  it('exists on a database built before the table did', () => {
+    const old = openDb(':memory:')
+    old.exec(`CREATE TABLE places (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, place_id TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL, name_norm TEXT NOT NULL, address TEXT, city TEXT,
+      province_code TEXT NOT NULL, lat REAL NOT NULL, lng REAL NOT NULL,
+      phone TEXT, website TEXT, rating REAL, rating_count INTEGER,
+      raw_types TEXT NOT NULL DEFAULT '[]', kind TEXT NOT NULL DEFAULT 'unknown',
+      first_seen_at TEXT NOT NULL DEFAULT '', last_seen_at TEXT NOT NULL DEFAULT ''
+    )`)
+    migrate(old)
+    expect(latestVisitRulings(old).size).toBe(0)
+  })
+
+  it('keeps the later ruling in force and the earlier one in history', () => {
+    seed()
+    putVisitRulings(db, [{
+      placeId: PLACE, verdict: 'tidak_layak', reason: 'sudah tutup',
+      decidedAt: '2026-11-02T01:00:00.000Z',
+    }])
+    putVisitRulings(db, [{
+      placeId: PLACE, verdict: 'layak', reason: 'buka lagi, ganti nama',
+      decidedAt: '2026-11-03T01:00:00.000Z',
+    }])
+
+    const inForce = latestVisitRulings(db).get(PLACE)!
+    expect(inForce.verdict).toBe('layak')
+    expect(inForce.reason).toBe('buka lagi, ganti nama')
+
+    const history = listVisitRulingHistory(db, PLACE)
+    expect(history.map((h) => h.verdict)).toEqual(['layak', 'tidak_layak'])
+    expect(history[1].reason).toBe('sudah tutup')
+  })
+
+  it('writes a whole batch under one decidedAt', () => {
+    upsertPlaces(db, [
+      { ...place('b1') }, { ...place('b2') }, { ...place('b3') },
+    ] as PlaceInput[])
+    const n = putVisitRulings(db, ['b1', 'b2', 'b3'].map((placeId) => ({
+      placeId, verdict: 'tidak_layak' as const, reason: 'bukan usaha kaca',
+      decidedAt: '2026-11-02T02:00:00.000Z',
+    })))
+    expect(n).toBe(3)
+    expect(latestVisitRulings(db).size).toBe(3)
+  })
+
+  // The whole point of one transaction: a half-applied bulk decision would
+  // hide some of the selection and leave the rest, with nothing on screen to
+  // say which.
+  it('writes nothing when one row of a batch is invalid', () => {
+    seed()
+    expect(() => putVisitRulings(db, [
+      { placeId: PLACE, verdict: 'layak', reason: 'ok', decidedAt: '2026-11-02T03:00:00.000Z' },
+      { placeId: 'does-not-exist', verdict: 'layak', reason: 'ok', decidedAt: '2026-11-02T03:00:00.000Z' },
+    ])).toThrow()
+    expect(latestVisitRulings(db).size).toBe(0)
+  })
+
+  it('refuses a verdict outside the two', () => {
+    seed()
+    expect(() => putVisitRulings(db, [{
+      placeId: PLACE,
+      // The DB is the last line of defence; the action guards with
+      // isVisitVerdict before it ever gets here.
+      verdict: 'mungkin' as unknown as 'layak',
+      reason: 'ragu', decidedAt: '2026-11-02T04:00:00.000Z',
+    }])).toThrow()
+    expect(latestVisitRulings(db).size).toBe(0)
   })
 })

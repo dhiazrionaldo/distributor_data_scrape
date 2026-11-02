@@ -9,6 +9,7 @@ import type {
 import type { Located } from '@/lib/zonasi/geo/locate'
 import type { RawCustomer } from '@/lib/zonasi/ingest/customers'
 import type { PlaceScoreRow, BusinessType } from '@/lib/zonasi/score/contract'
+import type { VisitVerdict } from '@/lib/zonasi/visit/verdict'
 import { readCustomerEdits, applyCustomerPatch, readPlaceEdits, applyPlacePatch } from './overlay'
 
 export class ScrapeInProgressError extends Error {
@@ -403,6 +404,82 @@ export function putPlaceScores(db: DatabaseSync, rows: PlaceScoreRow[]): number 
     n++
   }
   return n
+}
+
+export interface VisitRulingInput {
+  placeId: string
+  verdict: VisitVerdict
+  reason: string
+  decidedAt: string
+}
+
+export interface VisitRulingRow extends VisitRulingInput {
+  id: number
+}
+
+function toVisitRuling(r: Record<string, unknown>): VisitRulingRow {
+  return {
+    id: Number(r.id),
+    placeId: String(r.place_id),
+    verdict: String(r.verdict) as VisitVerdict,
+    reason: String(r.reason),
+    decidedAt: String(r.decided_at),
+  }
+}
+
+/**
+ * The ruling in force per place: the highest id, which is the latest write.
+ *
+ * MAX(id) rather than MAX(decided_at): a bulk decision gives every row in it
+ * the same timestamp, so ordering by time alone has ties this cannot afford.
+ */
+export function latestVisitRulings(db: DatabaseSync): Map<string, VisitRulingRow> {
+  const rows = db.prepare(`
+    SELECT * FROM visit_rulings
+    WHERE id IN (SELECT MAX(id) FROM visit_rulings GROUP BY place_id)
+  `).all() as Record<string, unknown>[]
+  const out = new Map<string, VisitRulingRow>()
+  for (const r of rows) {
+    const row = toVisitRuling(r)
+    out.set(row.placeId, row)
+  }
+  return out
+}
+
+/** Every ruling ever written for one place, newest first. Read on demand by
+ *  the history dialog, never for a whole page of rows. */
+export function listVisitRulingHistory(db: DatabaseSync, placeId: string): VisitRulingRow[] {
+  const rows = db.prepare(
+    'SELECT * FROM visit_rulings WHERE place_id = ? ORDER BY id DESC',
+  ).all(placeId) as Record<string, unknown>[]
+  return rows.map(toVisitRuling)
+}
+
+/**
+ * Appends rulings, all or none.
+ *
+ * One transaction because a bulk decision is one decision: a half-applied
+ * batch would hide part of the operator's selection and leave the rest, with
+ * nothing on screen to say which half. The CHECK constraint and the foreign
+ * key are what make a bad row throw in here rather than land.
+ */
+export function putVisitRulings(db: DatabaseSync, rows: VisitRulingInput[]): number {
+  if (rows.length === 0) return 0
+  const stmt = db.prepare(`
+    INSERT INTO visit_rulings (place_id, verdict, reason, decided_at)
+    VALUES (?,?,?,?)
+  `)
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    for (const r of rows) {
+      stmt.run(r.placeId, r.verdict, r.reason, r.decidedAt)
+    }
+    db.exec('COMMIT')
+  } catch (err) {
+    db.exec('ROLLBACK')
+    throw err
+  }
+  return rows.length
 }
 
 export function startRun(db: DatabaseSync): number {

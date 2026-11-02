@@ -123,3 +123,24 @@ CREATE TABLE IF NOT EXISTS place_scores (
   input_hash      TEXT NOT NULL,
   scored_at       TEXT NOT NULL
 );
+
+-- A human's answer to "is this place worth a visit at all", which is a
+-- different question from `matches` ("is this the same business as a customer")
+-- and from `place_scores` (the AI's guess at both).
+--
+-- Append-only: a change of mind inserts a new row, so the history is a
+-- consequence of the write path rather than a feature bolted onto it. The
+-- ruling in force for a place is its highest id.
+--
+-- `reason` is NOT NULL with no default, unlike `matches.reason`: every row
+-- here is written by a dialog that refuses to save without one, so a blank
+-- reason could only mean a bug.
+CREATE TABLE IF NOT EXISTS visit_rulings (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  place_id   TEXT NOT NULL REFERENCES places(place_id) ON DELETE CASCADE,
+  verdict    TEXT NOT NULL CHECK (verdict IN ('layak', 'tidak_layak')),
+  reason     TEXT NOT NULL,
+  decided_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS visit_rulings_place ON visit_rulings(place_id, id DESC);
