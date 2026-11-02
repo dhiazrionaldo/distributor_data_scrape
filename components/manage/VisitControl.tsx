@@ -1,7 +1,7 @@
 'use client'
 
-import { useState, useTransition } from 'react'
-import { Ban, Check, Loader2 } from 'lucide-react'
+import { useEffect, useState, useTransition } from 'react'
+import { Ban, Check, History, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { setVisitVerdict } from '@/app/manage/actions'
+import { setVisitVerdict, visitHistory } from '@/app/manage/actions'
 import { isCustomerState, type MarkerState } from '@/lib/zonasi/matchState'
 import { REASON_MAX, type TagResult } from '@/lib/zonasi/manage/tagging'
 import {
@@ -24,6 +24,33 @@ export interface PlaceVisit {
   verdict: VisitVerdict
   reason: string
   decidedAt: string
+}
+
+/**
+ * A native checkbox, styled.
+ *
+ * Deliberately not a shadcn/Radix checkbox: this repo does not have one, and a
+ * new dependency for a tick that the platform already renders accessibly —
+ * keyboard, screen reader, indeterminate-free — is not worth the bundle.
+ */
+export function RowCheckbox({
+  checked, disabled, onChange, label,
+}: {
+  checked: boolean
+  disabled?: boolean
+  onChange: () => void
+  label: string
+}) {
+  return (
+    <input
+      type="checkbox"
+      checked={checked}
+      disabled={disabled}
+      onChange={onChange}
+      aria-label={label}
+      className="size-4 cursor-pointer rounded border-border accent-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+    />
+  )
 }
 
 /** Exported so the wording is checked where it is written, not in a portal the
@@ -201,6 +228,7 @@ export function VisitCell({
   visit: PlaceVisit | null
 }) {
   const [asking, setAsking] = useState<VisitVerdict | null>(null)
+  const [history, setHistory] = useState(false)
 
   if (isCustomerState(state)) {
     return <span className="text-sm text-muted-foreground">—</span>
@@ -221,6 +249,20 @@ export function VisitCell({
         <p className="mt-0.5 truncate pl-3.5 text-[11px] text-muted-foreground">
           {[decided, unworthy && 'Disembunyikan dari peta'].filter(Boolean).join(' · ')}
         </p>
+        <button
+          type="button"
+          onClick={() => setHistory(true)}
+          className="mt-1 ml-3.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+        >
+          <History className="size-3" aria-hidden /> Riwayat
+        </button>
+        {history && (
+          <VisitHistoryDialog
+            placeId={placeId}
+            placeName={placeName}
+            onDone={() => setHistory(false)}
+          />
+        )}
       </div>
     )
   }
@@ -253,5 +295,95 @@ export function VisitCell({
         />
       )}
     </div>
+  )
+}
+
+/**
+ * The bar that appears once rows are ticked. One reason covers the whole
+ * selection, written in one transaction — a bulk decision is one decision.
+ */
+export function SelectionBar({
+  placeIds, onDone,
+}: {
+  placeIds: string[]
+  /** Called after a successful write, so the caller can clear its ticks. */
+  onDone: () => void
+}) {
+  const [asking, setAsking] = useState<VisitVerdict | null>(null)
+
+  if (placeIds.length === 0) return null
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/60 px-3 py-2">
+      <span className="text-sm font-medium tabular-nums">{placeIds.length} dipilih</span>
+      <div className="flex items-center gap-1">
+        <Button size="xs" variant="outline" onClick={() => setAsking('layak')}>
+          <Check /> Tandai layak
+        </Button>
+        <Button size="xs" variant="ghost" onClick={() => setAsking('tidak_layak')}>
+          <Ban /> Tandai tidak layak
+        </Button>
+      </div>
+      {asking && (
+        <VisitReasonDialog
+          placeIds={placeIds}
+          placeName={`${placeIds.length} lokasi`}
+          verdict={asking}
+          onDone={() => { setAsking(null); onDone() }}
+        />
+      )}
+    </div>
+  )
+}
+
+/** Every ruling this place ever carried, newest first. Fetched when the dialog
+ *  opens — the way CustomerPicker fetches customers — rather than shipped for
+ *  every row of every page. */
+export function VisitHistoryDialog({
+  placeId, placeName, onDone,
+}: {
+  placeId: string
+  placeName: string
+  onDone: () => void
+}) {
+  const [rows, setRows] = useState<PlaceVisit[] | null>(null)
+
+  useEffect(() => {
+    void visitHistory(placeId).then((h) => setRows(h.map((r) => ({
+      verdict: r.verdict, reason: r.reason, decidedAt: r.decidedAt,
+    }))))
+  }, [placeId])
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onDone() }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Riwayat kelayakan</DialogTitle>
+          <DialogDescription>{placeName}</DialogDescription>
+        </DialogHeader>
+
+        {rows === null ? (
+          <p className="text-sm text-muted-foreground">Memuat…</p>
+        ) : rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Belum ada keputusan.</p>
+        ) : (
+          <ol className="space-y-3">
+            {rows.map((r, i) => (
+              <li key={i} className="border-l-2 border-border pl-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-[13px] font-medium">{VERDICT_LABEL[r.verdict]}</span>
+                  <span className="text-[11px] text-muted-foreground">{shortDate(r.decidedAt)}</span>
+                </div>
+                <p className="mt-0.5 text-xs leading-relaxed">{r.reason}</p>
+              </li>
+            ))}
+          </ol>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onDone}>Tutup</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

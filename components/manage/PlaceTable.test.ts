@@ -58,8 +58,8 @@ describe('PlaceTable', () => {
     const out = html([row()])
     const headers = out.match(/<th\b/g)?.length ?? 0
     const cells = out.match(/<td\b/g)?.length ?? 0
-    // Nama usaha, Wilayah, Jenis, Rating Google, Status, Alasan, Kelayakan, Aksi.
-    expect(headers).toBe(8)
+    // Checkbox, Nama usaha, Wilayah, Jenis, Rating Google, Status, Alasan, Kelayakan, Aksi.
+    expect(headers).toBe(9)
     expect(cells).toBe(headers)
   })
 })

@@ -28,7 +28,8 @@ import {
 } from './TableParts'
 import { KIND_LABEL } from './labels'
 import { useUrlParams } from './useUrlParams'
-import { VisitCell, type PlaceVisit } from './VisitControl'
+import { RowCheckbox, SelectionBar, VisitCell, type PlaceVisit } from './VisitControl'
+import { isCustomerState } from '@/lib/zonasi/matchState'
 
 export interface PlaceTableRow extends PlaceFormValues {
   /** City, or the kabupaten the point falls in when Google gave none. */
@@ -185,6 +186,26 @@ export function PlaceTable({
   } | null>(null)
   const [confirm, setConfirm] = useState<Pending | null>(null)
 
+  // Ticks live per page on purpose. "Select every row matching this filter"
+  // would be one click that hides thousands of places.
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const selectable = rows.filter((r) => !isCustomerState(r.tag?.state ?? 'prospect-none'))
+  // Derived from the rows on screen, not from `selected`: a tick left over from
+  // another page or filter is inert, so the count and the bulk write can only
+  // ever cover rows the operator can currently see.
+  const ticked = selectable.filter((r) => selected.has(r.placeId))
+  const allTicked = selectable.length > 0 && ticked.length === selectable.length
+
+  const toggle = (placeId: string) => setSelected((prev) => {
+    const next = new Set(prev)
+    if (next.has(placeId)) next.delete(placeId)
+    else next.add(placeId)
+    return next
+  })
+  const toggleAll = () => setSelected(
+    allTicked ? new Set() : new Set(selectable.map((r) => r.placeId)),
+  )
+
   const provinceName = new Map(provinces.map((p) => [p.code, p.name]))
   const clearAll = () => push({ q: null, prov: null, kind: null, tag: null, kelayakan: null, page: null })
 
@@ -246,6 +267,10 @@ export function PlaceTable({
           />
         </div>
         <FilterChips filters={filters} onClearAll={clearAll} />
+        <SelectionBar
+          placeIds={ticked.map((r) => r.placeId)}
+          onDone={() => setSelected(new Set())}
+        />
       </div>
 
       <div className={cn('transition-opacity', loading && 'pointer-events-none opacity-60')} aria-busy={loading}>
@@ -264,7 +289,14 @@ export function PlaceTable({
           <Table>
             <TableHeader className="bg-muted/50">
               <TableRow className="hover:bg-transparent">
-                <TableHead className="pl-4">Nama usaha</TableHead>
+                <TableHead className="w-10 pl-4">
+                  <RowCheckbox
+                    checked={allTicked}
+                    onChange={toggleAll}
+                    label="Pilih semua lokasi di halaman ini"
+                  />
+                </TableHead>
+                <TableHead>Nama usaha</TableHead>
                 <TableHead>Wilayah</TableHead>
                 <TableHead className="hidden md:table-cell">Jenis</TableHead>
                 <TableHead className="hidden lg:table-cell">Rating Google</TableHead>
@@ -277,7 +309,15 @@ export function PlaceTable({
             <TableBody>
               {rows.map((row) => (
                 <TableRow key={row.placeId}>
-                  <TableCell className="max-w-[340px] py-3 pl-4">
+                  <TableCell className="w-10 pl-4">
+                    <RowCheckbox
+                      checked={selected.has(row.placeId)}
+                      disabled={isCustomerState(row.tag?.state ?? 'prospect-none')}
+                      onChange={() => toggle(row.placeId)}
+                      label={`Pilih ${row.name}`}
+                    />
+                  </TableCell>
+                  <TableCell className="max-w-[340px] py-3">
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"

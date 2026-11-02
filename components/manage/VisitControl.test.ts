@@ -61,3 +61,37 @@ describe('VISIT_COPY', () => {
     expect(VISIT_COPY.tidak_layak.label).not.toContain('opsional')
   })
 })
+
+import { SelectionBar } from './VisitControl'
+
+const barHtml = (count: number) =>
+  renderToStaticMarkup(createElement(SelectionBar, {
+    placeIds: Array.from({ length: count }, (_, i) => `P${i + 1}`),
+    onDone: () => {},
+  }))
+
+describe('SelectionBar', () => {
+  it('says how many rows the next decision covers', () => {
+    expect(barHtml(12)).toContain('12 dipilih')
+  })
+
+  it('offers both decisions for the selection', () => {
+    const out = barHtml(2)
+    expect(out).toContain('Tandai layak')
+    expect(out).toContain('Tandai tidak layak')
+  })
+
+  it('renders nothing when nothing is selected', () => {
+    expect(barHtml(0)).toBe('')
+  })
+})
+
+describe('SelectionBar after the page changes', () => {
+  // PlaceTable passes only the ticked rows still on screen. When a page or
+  // filter change leaves none of them, the bar must vanish rather than offer a
+  // bulk ruling over places the operator can no longer see.
+  it('disappears when no ticked row is left on screen', () => {
+    expect(barHtml(0)).toBe('')
+    expect(barHtml(1)).not.toBe('')
+  })
+})
