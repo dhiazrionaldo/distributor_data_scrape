@@ -14,7 +14,11 @@ import {
   createCustomer, updateManualCustomer, deleteCustomer, isManual, deletePlace,
 } from '@/lib/zonasi/manage/records'
 import { resolveProvince } from '@/lib/zonasi/provinces'
-import { listCustomers, getMatch, putMatch } from '@/lib/zonasi/db/repository'
+import {
+  listCustomers, getMatch, putMatch,
+  putVisitRulings, listVisitRulingHistory, listPlaces, type VisitRulingRow,
+} from '@/lib/zonasi/db/repository'
+import { isVisitVerdict, validateVisitReason } from '@/lib/zonasi/visit/verdict'
 import {
   resolveCustomerId, validateReason, type TagChoice, type TagResult,
 } from '@/lib/zonasi/manage/tagging'
@@ -273,4 +277,67 @@ export async function setTag(form: FormData): Promise<TagResult> {
   revalidatePath('/manage/places')
   revalidatePath('/')
   return { ok: true }
+}
+
+/**
+ * Records one visit ruling, or the same ruling over a whole selection.
+ *
+ * `placeId` may appear more than once in the form: the selection bar sets one
+ * entry per selected row, and they are written in a single transaction under
+ * one `decidedAt`, because a bulk decision is one decision.
+ *
+ * Returns the outcome rather than `void`, for the reason `setTag` does: every
+ * early return here is a case where nothing was written, and the caller must
+ * not toast success over it.
+ */
+export async function setVisitVerdict(form: FormData): Promise<TagResult> {
+  await requireSession()
+  const placeIds = form.getAll('placeId').map(String).filter(Boolean)
+  const verdict = String(form.get('verdict') ?? '')
+
+  if (placeIds.length === 0) {
+    return { ok: false, error: 'Tidak ada lokasi yang dipilih.' }
+  }
+  if (!isVisitVerdict(verdict)) {
+    return { ok: false, error: 'Pilihan kelayakan tidak dikenal.' }
+  }
+
+  const checked = validateVisitReason(form.get('reason'))
+  if (!checked.ok) return checked
+  // validateVisitReason requires a reason, so `reason` is non-null here; the
+  // shared ReasonResult type cannot express that, hence the guard.
+  if (checked.reason === null) {
+    return { ok: false, error: 'Alasan wajib diisi untuk setiap penilaian kelayakan.' }
+  }
+
+  const db = getDb()
+  // Refused rather than silently dropped, the way resolveCustomerId refuses a
+  // customer deleted since the picker listed it: a selection made against a
+  // stale page must not half-apply.
+  const known = new Set(listPlaces(db).map((p) => p.placeId))
+  const missing = placeIds.filter((id) => !known.has(id))
+  if (missing.length > 0) {
+    return { ok: false, error: 'Sebagian lokasi sudah tidak ada. Muat ulang halaman.' }
+  }
+
+  const decidedAt = new Date().toISOString()
+  try {
+    putVisitRulings(db, placeIds.map((placeId) => ({
+      placeId, verdict, reason: checked.reason!, decidedAt,
+    })))
+  } catch {
+    return { ok: false, error: 'Gagal menyimpan penilaian.' }
+  }
+
+  revalidatePath('/manage/places')
+  revalidatePath('/')
+  return { ok: true }
+}
+
+/** Every ruling ever written for one place, newest first. Called when the
+ *  history dialog opens, never for a whole page of rows. */
+export async function visitHistory(placeId: string): Promise<VisitRulingRow[]> {
+  await requireSession()
+  if (!placeId) return []
+  return listVisitRulingHistory(getDb(), placeId)
 }

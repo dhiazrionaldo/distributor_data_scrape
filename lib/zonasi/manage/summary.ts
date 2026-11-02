@@ -11,6 +11,7 @@ import {
   markerStateOf, isCustomerState, isSuggestion, isUndecided,
 } from '@/lib/zonasi/matchState'
 import { isManual } from './records'
+import type { VisitVerdict } from '@/lib/zonasi/visit/verdict'
 
 export type LocationState = 'exact' | 'approximate' | 'city' | 'missing'
 
@@ -136,6 +137,47 @@ export function filterPlaces<T extends SummarizablePlace>(
     case 'customer': return rows.filter((r) => stateOf(r) === 'customer-confirmed')
     case 'bukan': return rows.filter((r) => stateOf(r) === 'prospect-rejected')
     case 'belum': return rows.filter((r) => isUndecided(stateOf(r)))
+    default: return rows
+  }
+}
+
+/** URL values for the Kelayakan filter. Hyphenated for the address bar; the
+ *  stored verdict is `tidak_layak`, and filterByVerdict is the only place that
+ *  maps between the two spellings. */
+export const VISIT_FILTERS = ['layak', 'tidak-layak', 'belum'] as const
+
+/** Just enough of a ruling for counting and filtering, so the manage screen
+ *  can pass repository rows and a test can pass two-field literals. */
+type Ruled = { verdict: VisitVerdict }
+
+export interface VisitSummary {
+  layak: number
+  tidakLayak: number
+  /** No ruling either way. */
+  belum: number
+}
+
+export function summarizeVisits(
+  rows: { placeId: string }[], rulings: Map<string, Ruled>,
+): VisitSummary {
+  const out: VisitSummary = { layak: 0, tidakLayak: 0, belum: 0 }
+  for (const r of rows) {
+    const verdict = rulings.get(r.placeId)?.verdict ?? null
+    if (verdict === 'layak') out.layak++
+    else if (verdict === 'tidak_layak') out.tidakLayak++
+    else out.belum++
+  }
+  return out
+}
+
+export function filterByVerdict<T extends { placeId: string }>(
+  rows: T[], filter: string, rulings: Map<string, Ruled>,
+): T[] {
+  const verdictOf = (r: T) => rulings.get(r.placeId)?.verdict ?? null
+  switch (filter) {
+    case 'layak': return rows.filter((r) => verdictOf(r) === 'layak')
+    case 'tidak-layak': return rows.filter((r) => verdictOf(r) === 'tidak_layak')
+    case 'belum': return rows.filter((r) => verdictOf(r) === null)
     default: return rows
   }
 }

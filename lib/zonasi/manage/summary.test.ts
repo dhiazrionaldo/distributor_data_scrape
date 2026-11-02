@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest'
 import {
   locationOf, summarizeCustomers, filterCustomers,
   summarizePlaces, filterPlaces, PLACE_TAGS,
+  filterByVerdict, summarizeVisits, VISIT_FILTERS,
 } from './summary'
+import type { VisitVerdict } from '@/lib/zonasi/visit/verdict'
 import type { MatchRow } from '@/lib/zonasi/db/repository'
 import type { PlaceKind } from '@/lib/zonasi/types'
 
@@ -254,5 +256,44 @@ describe('filterPlaces — matches naming a deleted customer', () => {
       belum: s.belum, bukan: s.rejected,
     }[tag]
     expect(filterPlaces(places, tag, matches, customerIds)).toHaveLength(count)
+  })
+})
+
+const rulingMap = (entries: [string, VisitVerdict][]) =>
+  new Map(entries.map(([placeId, verdict]) => [placeId, { verdict }]))
+
+describe('summarizeVisits', () => {
+  const rows = [{ placeId: 'a' }, { placeId: 'b' }, { placeId: 'c' }, { placeId: 'd' }]
+  const rulings = rulingMap([['a', 'layak'], ['b', 'tidak_layak'], ['c', 'tidak_layak']])
+
+  it('counts each verdict and what is left undecided', () => {
+    expect(summarizeVisits(rows, rulings)).toEqual({ layak: 1, tidakLayak: 2, belum: 1 })
+  })
+
+  // The invariant this file is built around: a card that says 2 and filters to
+  // 1 teaches the operator to stop trusting every card on the page.
+  it('agrees with the filter its card links to', () => {
+    const s = summarizeVisits(rows, rulings)
+    expect(filterByVerdict(rows, 'layak', rulings)).toHaveLength(s.layak)
+    expect(filterByVerdict(rows, 'tidak-layak', rulings)).toHaveLength(s.tidakLayak)
+    expect(filterByVerdict(rows, 'belum', rulings)).toHaveLength(s.belum)
+  })
+})
+
+describe('filterByVerdict', () => {
+  const rows = [{ placeId: 'a' }, { placeId: 'b' }]
+  const rulings = rulingMap([['a', 'tidak_layak']])
+
+  it('returns every row when no filter is set', () => {
+    expect(filterByVerdict(rows, '', rulings)).toHaveLength(2)
+    expect(filterByVerdict(rows, 'nonsense', rulings)).toHaveLength(2)
+  })
+
+  it('finds the hidden rows by their URL spelling', () => {
+    expect(filterByVerdict(rows, 'tidak-layak', rulings).map((r) => r.placeId)).toEqual(['a'])
+  })
+
+  it('offers exactly the three filters the page links to', () => {
+    expect([...VISIT_FILTERS]).toEqual(['layak', 'tidak-layak', 'belum'])
   })
 })
