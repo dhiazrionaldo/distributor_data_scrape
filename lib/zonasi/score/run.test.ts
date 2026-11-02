@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { DatabaseSync } from 'node:sqlite'
 import type Anthropic from '@anthropic-ai/sdk'
-import { openDb, migrate, upsertPlaces, putMatch, upsertCustomers, listCustomers, listPlaceScores } from '@/lib/zonasi/db/repository'
+import { openDb, migrate, upsertPlaces, putMatch, upsertCustomers, listCustomers, listPlaceScores, putVisitRulings } from '@/lib/zonasi/db/repository'
 import type { PlaceInput } from '@/lib/zonasi/db/repository'
 import { deleteCustomer } from '@/lib/zonasi/manage/records'
 import { MODEL, MAX_TOKENS } from './contract'
 import { RUBRIC } from './prompt'
-import { scorePlaces, type ScoreClient } from './run'
+import { scorePlaces, countStale, type ScoreClient } from './run'
 
 let db: DatabaseSync
 beforeEach(() => {
@@ -262,5 +262,26 @@ describe('scorePlaces', () => {
     // form and look for THAT.
     const encodedRubric = JSON.stringify(RUBRIC).slice(1, -1)
     expect(JSON.stringify(params.messages)).not.toContain(encodedRubric)
+  })
+})
+
+describe('countStale', () => {
+  it('does not count a place a human ruled not worth visiting', () => {
+    // Two unscored prospects; one of them already ruled out.
+    upsertPlaces(db, [place('s1'), place('s2')])
+    putVisitRulings(db, [{
+      placeId: 's2', verdict: 'tidak_layak', reason: 'sudah tutup',
+      decidedAt: '2026-11-02T00:00:00.000Z',
+    }])
+    expect(countStale(db)).toBe(1)
+  })
+
+  it('reaches a ruled-out place when a human forces it', () => {
+    upsertPlaces(db, [place('s1')])
+    putVisitRulings(db, [{
+      placeId: 's1', verdict: 'tidak_layak', reason: 'sudah tutup',
+      decidedAt: '2026-11-02T00:00:00.000Z',
+    }])
+    expect(countStale(db, { force: true })).toBe(1)
   })
 })

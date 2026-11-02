@@ -2,8 +2,10 @@ import type { DatabaseSync } from 'node:sqlite'
 import type Anthropic from '@anthropic-ai/sdk'
 import {
   listPlaces, listMatches, listCustomers, listPlaceScores, putPlaceScores,
+  latestVisitRulings,
 } from '@/lib/zonasi/db/repository'
 import { markerStateOf, isCustomerState } from '@/lib/zonasi/matchState'
+import { hiddenFromMap } from '@/lib/zonasi/visit/verdict'
 import { toScoreInput, hashInput } from './input'
 import { selectStale } from './select'
 import { RUBRIC, SCORE_SCHEMA, buildUserText } from './prompt'
@@ -69,6 +71,7 @@ function staleCandidates(
   // matches themselves answers "yes" for every match, so that rule would be
   // dead here while the map still applies it.
   const customerIds = new Set(listCustomers(db).map((c) => c.id))
+  const rulings = latestVisitRulings(db)
 
   const candidates: ScoreInput[] = []
   for (const p of places) {
@@ -78,6 +81,11 @@ function staleCandidates(
     // matchState, never re-derived here: the repo keeps one rule for this.
     const state = markerStateOf(matches.get(p.placeId), (id) => customerIds.has(id))
     if (isCustomerState(state)) continue
+    // A human has already answered the question this model is asked. Paying
+    // Opus to re-judge it buys an answer nobody will read — the same reason
+    // customers are skipped above. `force` still reaches it, because that is
+    // a human asking for exactly this.
+    if (!force && hiddenFromMap(state, rulings.get(p.placeId)?.verdict ?? null)) continue
     candidates.push(toScoreInput(p))
   }
 
