@@ -1,10 +1,10 @@
-import { CircleHelp, Crosshair, Sparkles, Store, UserCheck, UserX } from 'lucide-react'
+import { CircleHelp, Crosshair, EyeOff, Sparkles, Store, UserCheck, UserX } from 'lucide-react'
 import { getDb } from '@/lib/zonasi/db/connection'
-import { listCustomers, listMatches, listPlaces } from '@/lib/zonasi/db/repository'
+import { listCustomers, listMatches, listPlaces, latestVisitRulings } from '@/lib/zonasi/db/repository'
 import { readPlaceEdits } from '@/lib/zonasi/db/overlay'
 import { filterRows, paginate, PER_PAGE } from '@/lib/zonasi/manage/query'
 import { markerStateOf } from '@/lib/zonasi/matchState'
-import { filterPlaces, PLACE_TAGS, summarizePlaces } from '@/lib/zonasi/manage/summary'
+import { filterByVerdict, filterPlaces, PLACE_TAGS, summarizePlaces, summarizeVisits, VISIT_FILTERS } from '@/lib/zonasi/manage/summary'
 import { allProvinces } from '@/lib/zonasi/provinces'
 import { areaByCode } from '@/lib/zonasi/geo/areas'
 import { PlaceTable } from '@/components/manage/PlaceTable'
@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic'
 const PLACE_KINDS: PlaceKind[] = ['distributor', 'processor', 'retail', 'unknown']
 const nf = new Intl.NumberFormat('id-ID')
 
-type Params = { q?: string; prov?: string; kind?: string; tag?: string; page?: string }
+type Params = { q?: string; prov?: string; kind?: string; tag?: string; kelayakan?: string; page?: string }
 
 export default async function PlacesPage({
   searchParams,
@@ -28,6 +28,7 @@ export default async function PlacesPage({
   const db = getDb()
   const edits = readPlaceEdits(db)
   const matchByPlace = new Map(listMatches(db).map((m) => [m.placeId, m]))
+  const rulings = latestVisitRulings(db)
   const customers = listCustomers(db)
   const customerName = new Map(customers.map((c) => [c.id, c.name]))
   const customerIds = new Set(customers.map((c) => c.id))
@@ -39,19 +40,39 @@ export default async function PlacesPage({
   const prov = sp.prov ?? ''
   const kind = sp.kind && (PLACE_KINDS as string[]).includes(sp.kind) ? sp.kind : ''
   const tag = sp.tag && (PLACE_TAGS as readonly string[]).includes(sp.tag) ? sp.tag : ''
+  const kelayakan = sp.kelayakan && (VISIT_FILTERS as readonly string[]).includes(sp.kelayakan)
+    ? sp.kelayakan
+    : ''
 
   // Cards follow search, province and type; the tag is what a card click adds.
   const scoped = filterRows(listPlaces(db), { q, prov: prov || null })
     .filter((p) => !kind || p.kind === kind)
   const s = summarizePlaces(scoped, matchByPlace, customerIds)
-  const page = paginate(filterPlaces(scoped, tag, matchByPlace, customerIds), Number(sp.page ?? 1), PER_PAGE)
+  const v = summarizeVisits(scoped, rulings)
+  const page = paginate(
+    filterByVerdict(filterPlaces(scoped, tag, matchByPlace, customerIds), kelayakan, rulings),
+    Number(sp.page ?? 1),
+    PER_PAGE,
+  )
 
   const href = (next: string) => {
     const params = new URLSearchParams()
     if (q) params.set('q', q)
     if (prov) params.set('prov', prov)
     if (kind) params.set('kind', kind)
+    if (kelayakan) params.set('kelayakan', kelayakan)
     if (next && next !== tag) params.set('tag', next)
+    const qs = params.toString()
+    return qs ? `/manage/places?${qs}` : '/manage/places'
+  }
+
+  const visitHref = (next: string) => {
+    const params = new URLSearchParams()
+    if (q) params.set('q', q)
+    if (prov) params.set('prov', prov)
+    if (kind) params.set('kind', kind)
+    if (tag) params.set('tag', tag)
+    if (next && next !== kelayakan) params.set('kelayakan', next)
     const qs = params.toString()
     return qs ? `/manage/places?${qs}` : '/manage/places'
   }
@@ -74,7 +95,7 @@ export default async function PlacesPage({
         {scope.length > 0 && (
           <p className="text-xs text-muted-foreground">Filter: {scope.join(', ')}</p>
         )}
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
           <StatCard
             label="Location Total"
             value={s.total}
@@ -128,6 +149,14 @@ export default async function PlacesPage({
             href={href('bukan')}
             active={tag === 'bukan'}
           />
+          <StatCard
+            label="Tidak Layak"
+            value={v.tidakLayak}
+            icon={EyeOff}
+            hint="Disembunyikan dari peta"
+            href={visitHref('tidak-layak')}
+            active={kelayakan === 'tidak-layak'}
+          />
         </div>
       </section>
 
@@ -162,6 +191,13 @@ export default async function PlacesPage({
                   decidedAt: match.decidedAt,
                 }
               : null,
+            visit: rulings.get(p.placeId)
+              ? {
+                  verdict: rulings.get(p.placeId)!.verdict,
+                  reason: rulings.get(p.placeId)!.reason,
+                  decidedAt: rulings.get(p.placeId)!.decidedAt,
+                }
+              : null,
           }
         })}
         provinces={provinces}
@@ -173,6 +209,7 @@ export default async function PlacesPage({
         prov={prov}
         kind={kind}
         tag={tag}
+        kelayakan={kelayakan}
       />
     </div>
   )

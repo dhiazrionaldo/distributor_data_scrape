@@ -28,6 +28,7 @@ import {
 } from './TableParts'
 import { KIND_LABEL } from './labels'
 import { useUrlParams } from './useUrlParams'
+import { VisitCell, type PlaceVisit } from './VisitControl'
 
 export interface PlaceTableRow extends PlaceFormValues {
   /** City, or the kabupaten the point falls in when Google gave none. */
@@ -36,6 +37,9 @@ export interface PlaceTableRow extends PlaceFormValues {
   ratingCount: number | null
   edited: boolean
   tag: PlaceTag | null
+  /** The visit ruling in force, or null. Null on a customer row too, where the
+   *  cell renders an em dash rather than an offer. */
+  visit: PlaceVisit | null
 }
 
 const KINDS: PlaceKind[] = ['distributor', 'processor', 'retail', 'unknown']
@@ -46,6 +50,12 @@ export const TAG_FILTER_LABEL: Record<string, string> = {
   saran: 'Perlu konfirmasi',
   belum: 'Belum dikonfirmasi',
   bukan: 'Bukan Customer',
+}
+
+export const VISIT_FILTER_LABEL: Record<string, string> = {
+  layak: 'Layak dikunjungi',
+  'tidak-layak': 'Tidak layak dikunjungi',
+  belum: 'Kelayakan belum diputuskan',
 }
 
 const nf = new Intl.NumberFormat('id-ID')
@@ -145,7 +155,7 @@ function RowMenu({
 }
 
 export function PlaceTable({
-  rows, provinces, total, pageNum, pages, perPage, query, prov, kind, tag,
+  rows, provinces, total, pageNum, pages, perPage, query, prov, kind, tag, kelayakan,
 }: {
   rows: PlaceTableRow[]
   provinces: { code: string; name: string }[]
@@ -157,6 +167,7 @@ export function PlaceTable({
   prov: string
   kind: string
   tag: string
+  kelayakan: string
 }) {
   const { push, pending: loading } = useUrlParams()
   const [busy, startBusy] = useTransition()
@@ -175,13 +186,19 @@ export function PlaceTable({
   const [confirm, setConfirm] = useState<Pending | null>(null)
 
   const provinceName = new Map(provinces.map((p) => [p.code, p.name]))
-  const clearAll = () => push({ q: null, prov: null, kind: null, tag: null, page: null })
+  const clearAll = () => push({ q: null, prov: null, kind: null, tag: null, kelayakan: null, page: null })
 
   const filters: ActiveFilter[] = []
   if (query) filters.push({ label: `“${query}”`, clear: () => push({ q: null, page: null }) })
   if (prov) filters.push({ label: provinceName.get(prov) ?? prov, clear: () => push({ prov: null, page: null }) })
   if (kind) filters.push({ label: KIND_LABEL[kind as PlaceKind] ?? kind, clear: () => push({ kind: null, page: null }) })
   if (tag) filters.push({ label: TAG_FILTER_LABEL[tag] ?? tag, clear: () => push({ tag: null, page: null }) })
+  if (kelayakan) {
+    filters.push({
+      label: VISIT_FILTER_LABEL[kelayakan] ?? kelayakan,
+      clear: () => push({ kelayakan: null, page: null }),
+    })
+  }
 
   function runConfirm() {
     if (!confirm) return
@@ -253,6 +270,7 @@ export function PlaceTable({
                 <TableHead className="hidden lg:table-cell">Rating Google</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="hidden lg:table-cell">Alasan</TableHead>
+                <TableHead className="hidden xl:table-cell">Kelayakan</TableHead>
                 <TableHead className="w-12 pr-4"><span className="sr-only">Aksi</span></TableHead>
               </TableRow>
             </TableHeader>
@@ -301,6 +319,14 @@ export function PlaceTable({
                   </TableCell>
                   <TableCell className="hidden max-w-[220px] lg:table-cell">
                     <TagReason tag={row.tag} />
+                  </TableCell>
+                  <TableCell className="hidden max-w-[240px] xl:table-cell">
+                    <VisitCell
+                      placeId={row.placeId}
+                      placeName={row.name}
+                      state={row.tag?.state ?? 'prospect-none'}
+                      visit={row.visit}
+                    />
                   </TableCell>
                   <TableCell className="pr-4 text-right">
                     <RowMenu

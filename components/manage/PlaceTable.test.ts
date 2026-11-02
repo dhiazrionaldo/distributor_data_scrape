@@ -25,14 +25,14 @@ const row = (over: Partial<PlaceTableRow> = {}): PlaceTableRow => ({
   placeId: 'P1', name: 'Toko Kaca', address: 'Jl. Test 1', city: 'Jakarta',
   areaName: 'Jakarta Pusat', provinceCode: 'dki-jakarta', kind: 'retail',
   rating: null, ratingCount: null, lat: -6.2, lng: 106.8, edited: false,
-  tag: null, ...over,
+  tag: null, visit: null, ...over,
 })
 
 const html = (rows: PlaceTableRow[]) =>
   renderToStaticMarkup(createElement(PlaceTable, {
     rows, provinces: [{ code: 'dki-jakarta', name: 'DKI Jakarta' }],
     total: rows.length, pageNum: 1, pages: 1, perPage: 50,
-    query: '', prov: '', kind: '', tag: '',
+    query: '', prov: '', kind: '', tag: '', kelayakan: '',
   }))
 
 describe('PlaceTable', () => {
@@ -58,8 +58,8 @@ describe('PlaceTable', () => {
     const out = html([row()])
     const headers = out.match(/<th\b/g)?.length ?? 0
     const cells = out.match(/<td\b/g)?.length ?? 0
-    // Nama usaha, Wilayah, Jenis, Rating Google, Status, Alasan, Aksi.
-    expect(headers).toBe(7)
+    // Nama usaha, Wilayah, Jenis, Rating Google, Status, Alasan, Kelayakan, Aksi.
+    expect(headers).toBe(8)
     expect(cells).toBe(headers)
   })
 })
