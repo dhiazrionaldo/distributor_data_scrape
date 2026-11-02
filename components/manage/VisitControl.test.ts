@@ -85,13 +85,3 @@ describe('SelectionBar', () => {
     expect(barHtml(0)).toBe('')
   })
 })
-
-describe('SelectionBar after the page changes', () => {
-  // PlaceTable passes only the ticked rows still on screen. When a page or
-  // filter change leaves none of them, the bar must vanish rather than offer a
-  // bulk ruling over places the operator can no longer see.
-  it('disappears when no ticked row is left on screen', () => {
-    expect(barHtml(0)).toBe('')
-    expect(barHtml(1)).not.toBe('')
-  })
-})

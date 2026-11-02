@@ -30,6 +30,7 @@ import { KIND_LABEL } from './labels'
 import { useUrlParams } from './useUrlParams'
 import { RowCheckbox, SelectionBar, VisitCell, type PlaceVisit } from './VisitControl'
 import { isCustomerState } from '@/lib/zonasi/matchState'
+import { tickedRows } from '@/lib/zonasi/manage/selection'
 
 export interface PlaceTableRow extends PlaceFormValues {
   /** City, or the kabupaten the point falls in when Google gave none. */
@@ -193,7 +194,7 @@ export function PlaceTable({
   // Derived from the rows on screen, not from `selected`: a tick left over from
   // another page or filter is inert, so the count and the bulk write can only
   // ever cover rows the operator can currently see.
-  const ticked = selectable.filter((r) => selected.has(r.placeId))
+  const ticked = tickedRows(rows, selected, (r) => !isCustomerState(r.tag?.state ?? 'prospect-none'))
   const allTicked = selectable.length > 0 && ticked.length === selectable.length
 
   const toggle = (placeId: string) => setSelected((prev) => {
