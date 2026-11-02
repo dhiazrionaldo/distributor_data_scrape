@@ -111,6 +111,12 @@ function MarkerDetail({ marker }: { marker: Marker }) {
           no scrape row behind it to judge. Kept apart from the keyword guess
           in the "Perkiraan sistem" field below — two sources, never merged. */}
       {!isCustomer && <ProspectScore score={marker.score} />}
+      {!isCustomer && marker.visitVerdict === 'layak' && marker.visitReason && (
+        <p className="mb-4 text-[11px] leading-relaxed text-muted-foreground">
+          <span className="font-medium text-foreground">Dinilai layak dikunjungi.</span>{' '}
+          {marker.visitReason}
+        </p>
+      )}
 
       {marker.needsReview && (
         <p className="mb-3 text-[11px]" style={{ color: 'var(--color-warning)' }}>
