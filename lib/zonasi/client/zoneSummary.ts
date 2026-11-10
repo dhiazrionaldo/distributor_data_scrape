@@ -134,6 +134,28 @@ function jabodetabekRows(markers: Marker[], area: SalesArea): ZoneRow[] {
   ]
 }
 
+/** The kabupaten that belong to one half of Area 1, as real Area records. */
+function halfKabupaten(area: SalesArea) {
+  const wanted = area.code === 'jabodetabek'
+  return area.provinces
+    .flatMap((p) => childrenOf(p))
+    .filter((c) => isJabodetabek({ provinceCode: c.parentCode ?? '', kabCode: c.code }) === wanted)
+}
+
+/**
+ * Map-shaped summaries (bin, presence) of the kabupaten of one half of Area 1.
+ *
+ * Exists because summarize(markers, 'kabupaten', null) enumerates the 38
+ * provinces, not kabupaten; a half crosses three provinces, so it has no single
+ * parent to ask for. Shares halfKabupaten with the band's rows.
+ */
+export function summarizeHalfKabupaten(markers: Marker[], area: SalesArea): AreaSummary[] {
+  const wanted = new Set(halfKabupaten(area).map((c) => c.code))
+  return area.provinces
+    .flatMap((p) => summarize(markers, 'kabupaten', p))
+    .filter((a) => wanted.has(a.code))
+}
+
 /** The kabupaten of one half of Area 1, as its own list. */
 function salesAreaKabRows(markers: Marker[], area: SalesArea): ZoneRow[] {
   const wanted = area.code === 'jabodetabek'
@@ -143,10 +165,7 @@ function salesAreaKabRows(markers: Marker[], area: SalesArea): ZoneRow[] {
   const counts = tally(inHalf, (m) => m.kabCode)
   // Enumerate the real children, not the keys that happen to hold a marker:
   // an empty kabupaten is information, not absence of data.
-  return area.provinces
-    .flatMap((p) => childrenOf(p))
-    .filter((c) => isJabodetabek({ provinceCode: c.parentCode ?? '', kabCode: c.code }) === wanted)
-    .map((c) => rowOf(c.code, c.name, 'area', counts.get(c.code)))
+  return halfKabupaten(area).map((c) => rowOf(c.code, c.name, 'area', counts.get(c.code)))
 }
 
 /** The member provinces of one sales area. */

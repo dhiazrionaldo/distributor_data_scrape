@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { buildZoneSummary } from './zoneSummary'
+import { buildZoneSummary, summarizeHalfKabupaten } from './zoneSummary'
+import { salesAreaByCode } from '@/lib/zonasi/geo/salesAreas'
 import type { ZoneRow } from './zoneSummary'
 import type { DrillState } from './useDrillDown'
 import type { Marker } from '@/lib/zonasi/query/summarize'
@@ -367,5 +368,23 @@ describe('markers no polygon claimed', () => {
       drill: national(),
     })
     expect(s.totals.prospects).toBe(1)
+  })
+})
+
+describe('summarizeHalfKabupaten', () => {
+  it('returns kabupaten codes with real counts, not provinces', () => {
+    const ms = [
+      marker({ provinceCode: 'dki-jakarta', kabCode: '31.71' }),
+      marker({ provinceCode: 'jawa-barat', kabCode: '32.75' }),
+      marker({ provinceCode: 'jawa-barat', kabCode: '32.73' }),
+    ]
+    const rows = summarizeHalfKabupaten(ms, salesAreaByCode('jabodetabek')!)
+    expect(rows.every((r) => r.level === 'kabupaten')).toBe(true)
+    expect(rows.find((r) => r.code === '32.75')?.prospects).toBe(1)
+    expect(rows.some((r) => r.code === '32.73')).toBe(false)
+    expect(rows.reduce((n, r) => n + r.prospects, 0)).toBe(2)
+    const luar = summarizeHalfKabupaten(ms, salesAreaByCode('luar-jabodetabek')!)
+    expect(luar.find((r) => r.code === '32.73')?.prospects).toBe(1)
+    expect(luar.some((r) => r.code === '32.75')).toBe(false)
   })
 })

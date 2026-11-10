@@ -10,7 +10,7 @@ import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import { islandByCode } from '@/lib/zonasi/geo/islands'
 import { salesAreaByCode, isJabodetabek } from '@/lib/zonasi/geo/salesAreas'
 import { summarize } from '@/lib/zonasi/query/summarize'
-import { buildZoneSummary } from '@/lib/zonasi/client/zoneSummary'
+import { buildZoneSummary, summarizeHalfKabupaten } from '@/lib/zonasi/client/zoneSummary'
 import type { ZoneRow } from '@/lib/zonasi/client/zoneSummary'
 import { detailPaneState } from '@/lib/zonasi/client/detailPane'
 import type { ZonesPayload } from '@/lib/zonasi/query/summarize'
@@ -99,10 +99,15 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
     return visibleMarkers.filter((m) => m[key] === drill.areaCode)
   }, [visibleMarkers, drill])
 
-  const areas = useMemo(
-    () => summarize(scopedMarkers, drill.level, drill.areaCode),
-    [scopedMarkers, drill],
-  )
+  const areas = useMemo(() => {
+    // One half of Area 1 has no single parent: summarize() would enumerate the
+    // provinces while counting by kabupaten, and every row would read zero.
+    const salesArea = drill.areaCode === null && drill.salesAreaCode
+      ? salesAreaByCode(drill.salesAreaCode)
+      : null
+    if (salesArea?.parent) return summarizeHalfKabupaten(scopedMarkers, salesArea)
+    return summarize(scopedMarkers, drill.level, drill.areaCode)
+  }, [scopedMarkers, drill])
 
   // Fed the FILTER-VISIBLE, UN-SCOPED array on purpose: buildZoneSummary does
   // its own scoping from `drill`, so the band and the map cannot disagree

@@ -6,6 +6,18 @@
  * Anything that varies belongs in viewContext(), which rides on the user turn.
  */
 import type { AnalisView } from './contract'
+import { areaByCode } from '@/lib/zonasi/geo/areas'
+import { islandByCode } from '@/lib/zonasi/geo/islands'
+import { salesAreaByCode } from '@/lib/zonasi/geo/salesAreas'
+
+/** The name of the zone on screen: an administrative area, else an island,
+ *  else a sales area, else null (the whole country). */
+export function viewAreaName(view: AnalisView): string | null {
+  if (view.areaCode) return areaByCode(view.areaCode)?.name ?? null
+  if (view.islandCode) return islandByCode(view.islandCode)?.name ?? null
+  if (view.salesAreaCode) return salesAreaByCode(view.salesAreaCode)?.name ?? null
+  return null
+}
 
 export const SYSTEM_PROMPT = `Anda adalah Analis Pasar untuk tim penjualan Mulia Glass Float (MGF), produsen kaca lembaran (float glass) di Indonesia.
 

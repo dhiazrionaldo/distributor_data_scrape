@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { SYSTEM_PROMPT, viewContext } from './prompt'
+import { SYSTEM_PROMPT, viewContext, viewAreaName } from './prompt'
+import type { AnalisView } from './contract'
 
 describe('SYSTEM_PROMPT', () => {
   it('is a frozen constant with nothing interpolated', () => {
@@ -76,5 +77,26 @@ describe('viewContext', () => {
       null,
     )
     expect(out).toContain('seluruh Indonesia')
+  })
+})
+
+describe('viewAreaName', () => {
+  const view = (over: Partial<AnalisView> = {}): AnalisView => ({
+    level: 'province', areaCode: null, islandCode: null, salesAreaCode: null, selectedMarkerId: null, ...over,
+  })
+
+  it('names an open sales area rather than the whole country', () => {
+    expect(viewAreaName(view({ salesAreaCode: 'area-2' }))).toBe('Area 2')
+    expect(viewContext(view({ salesAreaCode: 'area-2' }), viewAreaName(view({ salesAreaCode: 'area-2' }))))
+      .not.toContain('seluruh Indonesia')
+  })
+
+  it('lets an administrative area or island win over the sales area', () => {
+    expect(viewAreaName(view({ areaCode: 'jawa-barat', salesAreaCode: 'area-1' }))).toBe('Jawa Barat')
+    expect(viewAreaName(view({ islandCode: 'jawa', salesAreaCode: 'area-1' }))).toBe('Jawa')
+  })
+
+  it('is null for the whole country', () => {
+    expect(viewAreaName(view())).toBeNull()
   })
 })

@@ -1,8 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { getDb } from '@/lib/zonasi/db/connection'
 import { buildZonesPayload } from '@/lib/zonasi/query/zones'
-import { areaByCode } from '@/lib/zonasi/geo/areas'
-import { islandByCode } from '@/lib/zonasi/geo/islands'
+import { viewAreaName } from '@/lib/zonasi/analis/prompt'
 import { runAgent } from '@/lib/zonasi/analis/agent'
 import { allowRequest, clientKey, newRateState, trimHistory } from '@/lib/zonasi/analis/guard'
 import type { AnalisRequest } from '@/lib/zonasi/analis/contract'
@@ -11,12 +10,6 @@ export const dynamic = 'force-dynamic'
 
 const rateState = newRateState()
 const encoder = new TextEncoder()
-
-function areaName(request: AnalisRequest): string | null {
-  if (request.view.areaCode) return areaByCode(request.view.areaCode)?.name ?? null
-  if (request.view.islandCode) return islandByCode(request.view.islandCode)?.name ?? null
-  return null
-}
 
 function frame(event: unknown): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify(event)}\n\n`)
@@ -56,7 +49,7 @@ export async function POST(request: Request): Promise<Response> {
           client: client.messages,
           payload,
           view: body.view,
-          areaName: areaName(body),
+          areaName: viewAreaName(body.view),
           messages,
         })) {
           controller.enqueue(frame(event))
