@@ -6,7 +6,7 @@
  * safe to bundle for the browser. It does its own scoping from `drill`, so the
  * band and the map cannot disagree about which zone is open.
  */
-import { areaByCode } from '@/lib/zonasi/geo/areas'
+import { areaByCode, childrenOf } from '@/lib/zonasi/geo/areas'
 import { allIslands, islandByCode, islandOf } from '@/lib/zonasi/geo/islands'
 import {
   allSalesAreas, salesAreaByCode, salesAreaOf, isJabodetabek,
@@ -141,8 +141,12 @@ function salesAreaKabRows(markers: Marker[], area: SalesArea): ZoneRow[] {
     (m) => area.provinces.includes(m.provinceCode) && isJabodetabek(m) === wanted,
   )
   const counts = tally(inHalf, (m) => m.kabCode)
-  return [...counts.keys()]
-    .map((code) => rowOf(code, areaByCode(code)?.name ?? code, 'area', counts.get(code)))
+  // Enumerate the real children, not the keys that happen to hold a marker:
+  // an empty kabupaten is information, not absence of data.
+  return area.provinces
+    .flatMap((p) => childrenOf(p))
+    .filter((c) => isJabodetabek({ provinceCode: c.parentCode ?? '', kabCode: c.code }) === wanted)
+    .map((c) => rowOf(c.code, c.name, 'area', counts.get(c.code)))
 }
 
 /** The member provinces of one sales area. */
@@ -184,7 +188,7 @@ export function buildZoneSummary({
     title = salesArea.name
     levelNoun = LEVEL_NOUN.kabupaten
   } else if (salesArea) {
-    const split = drill.grouping === 'jabodetabek'
+    const split = drill.grouping === 'jabodetabek' && salesArea.code === 'area-1'
     rows = split
       ? jabodetabekRows(markers, salesArea)
       : salesAreaProvinceRows(markers, salesArea)

@@ -271,7 +271,7 @@ describe('the national grouping', () => {
 
 describe('an open sales area', () => {
   const markers = [
-    mk('dki-jakarta'),
+    mk('dki-jakarta', { kabCode: '31.71' }),
     mk('jawa-barat', { kabCode: '32.75' }),  // Kota Bekasi - Jabodetabek
     mk('jawa-barat', { kabCode: '32.73' }),  // Kota Bandung - outside
     mk('banten', { kabCode: '36.74' }),      // Tangsel - Jabodetabek
@@ -324,6 +324,39 @@ describe('an open sales area', () => {
     expect(s.levelNoun).toBe('Kabupaten/Kota')
     expect(s.rows.some((r) => r.code === '32.75')).toBe(true)
     expect(s.rows.some((r) => r.code === '32.73')).toBe(false)
+    // Same count as the Jabodetabek half of the Area 1 split.
+    expect(s.totals.prospects).toBe(3)
+    expect(s.rows.find((r) => r.code === '32.75')!.name).not.toBe('32.75')
+  })
+
+  it('keeps Jabodetabek kabupaten that hold no marker', () => {
+    const s = buildZoneSummary({
+      markers, drill: national({ salesAreaCode: 'jabodetabek' }),
+    })
+    const empty = s.rows.filter((r) => r.prospects === 0 && r.customers === 0)
+    expect(empty.length).toBeGreaterThan(0)
+    // Every row is a Jabodetabek member; none is outside.
+    expect(s.rows.some((r) => r.code === '32.73')).toBe(false)
+  })
+
+  it('breaks Luar Jabodetabek into the remaining kabupaten', () => {
+    const s = buildZoneSummary({
+      markers, drill: national({ salesAreaCode: 'luar-jabodetabek' }),
+    })
+    expect(s.title).toBe('Luar Jabodetabek')
+    expect(s.totals.prospects).toBe(1)
+    expect(s.rows.some((r) => r.code === '32.73' && r.prospects === 1)).toBe(true)
+    expect(s.rows.some((r) => r.code === '32.75')).toBe(false)
+    expect(s.rows.some((r) => r.prospects === 0)).toBe(true)
+  })
+
+  it('ignores a Jabodetabek grouping outside Area 1', () => {
+    const s = buildZoneSummary({
+      markers, drill: national({ salesAreaCode: 'area-3', grouping: 'jabodetabek' }),
+    })
+    expect(s.levelNoun).toBe('Provinsi')
+    expect(s.rows.every((r) => r.code !== 'jabodetabek' && r.code !== 'luar-jabodetabek')).toBe(true)
+    expect(s.groupings).toEqual([])
   })
 })
 
