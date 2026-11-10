@@ -13,8 +13,8 @@ export function Breadcrumb({
       aria-label="Navigasi wilayah"
       className="absolute left-3 top-3 z-10 flex items-center gap-1 rounded-md border border-border bg-card/90 px-2 py-1 text-[12px] backdrop-blur"
     >
-      {/* The nation is rendered here rather than carried in the trail, so the
-          crumb union stays exactly two cases and going home is null. */}
+      {/* The nation is rendered here rather than carried in the trail, so
+          going home is null. */}
       <CrumbLink
         label="Indonesia"
         onClick={() => onNavigate(null)}

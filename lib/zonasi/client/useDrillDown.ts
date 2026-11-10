@@ -41,7 +41,9 @@ export interface DrillState {
    * ancestor, because two sources for one fact is a way for them to disagree.
    */
   islandCode: IslandCode | null
-  /** The sales area framing the view. Mutually exclusive with islandCode. */
+  /** The sales area framing the view. Mutually exclusive with islandCode only
+   *  as an explicit URL framing; below a drill both are derived from the
+   *  drilled province and both are set. */
   salesAreaCode: SalesAreaCode | null
   /** Which way the open scope is divided. Carried in the URL because it is a
    *  one-bit display choice, not a fact that can be derived from what is open. */
@@ -128,15 +130,15 @@ export function readDrill(params: URLSearchParams): DrillState {
   // Arriving through Jabodetabek means the province was never a step the user
   // took, so it is replaced rather than added. Verified against the drilled
   // area, so a hand-edited URL cannot claim a route it did not take.
+  const island = islandOf(province.code)
+  const area = salesAreaOf(province.code)
   const viaHalf =
     salesArea?.parent === 'area-1' &&
+    area?.code === 'area-1' &&
     isJabodetabek({
       provinceCode: province.code,
       kabCode: parent.level === 'kabupaten' ? parent.code : null,
     }) === (salesArea.code === 'jabodetabek')
-
-  const island = islandOf(province.code)
-  const area = salesAreaOf(province.code)
 
   const head: Crumb[] =
     grouping === 'pulau'

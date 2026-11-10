@@ -163,6 +163,22 @@ describe('readDrill below a sales area', () => {
     expect(d.trail.map(crumbName)).toEqual(['Area 1', 'Jabodetabek', 'Kota Bekasi'])
   })
 
+  it('replaces the province crumb for a kabupaten outside Jabodetabek', () => {
+    const d = read('level=kecamatan&area=32.73&sarea=luar-jabodetabek')
+    expect(d.trail.map(crumbName)).toEqual(['Area 1', 'Luar Jabodetabek', 'Kota Bandung'])
+  })
+
+  it('rejects a Luar Jabodetabek claim for a province outside Area 1', () => {
+    const d = read('level=kabupaten&area=sumatera-utara&sarea=luar-jabodetabek')
+    expect(d.trail.map(crumbName)).toEqual(['Area 4', 'Sumatera Utara'])
+    expect(d.salesAreaCode).toBe('area-4')
+  })
+
+  it('rejects a Jabodetabek claim for a province outside Area 1', () => {
+    const d = read('level=kabupaten&area=sumatera-utara&sarea=jabodetabek')
+    expect(d.trail.map(crumbName)).toEqual(['Area 4', 'Sumatera Utara'])
+  })
+
   it('ignores a Jabodetabek claim the drilled area contradicts', () => {
     // Kota Bandung is not in Jabodetabek.
     const d = read('level=kecamatan&area=32.73&sarea=jabodetabek')

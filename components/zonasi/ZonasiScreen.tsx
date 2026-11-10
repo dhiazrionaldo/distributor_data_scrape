@@ -208,12 +208,9 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
       patch({ level: null, area: null, island: crumb.code, sel: null }, 'push')
       return
     }
-    // Wiring the sales-area crumb into the URL belongs to a later task; until
-    // then the type must still be narrowed here.
-    if (crumb.kind === 'salesArea') {
-      patch({ level: null, area: null, island: null, sarea: crumb.code, sel: null }, 'push')
-      return
-    }
+    // Type narrowing only. Navigating to a sales area is wired in a later
+    // task; patching sarea here would leave it sticky and stop going home.
+    if (crumb.kind === 'salesArea') return
     const next = childLevel(crumb.area.level)
     if (!next) return
     patch(
