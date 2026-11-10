@@ -7,6 +7,7 @@ import {
 import type { AreaFeature } from '@/lib/zonasi/client/projection'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import { islandByCode } from '@/lib/zonasi/geo/islands'
+import { salesAreaByCode, isJabodetabek } from '@/lib/zonasi/geo/salesAreas'
 import {
   useGeometry, crumbName, type DrillState, type Crumb,
 } from '@/lib/zonasi/client/useDrillDown'
@@ -95,10 +96,55 @@ interface Props {
   onNavigate: (crumb: Crumb | null) => void
 }
 
+/** One loaded polygon, as far as framing is concerned. */
+export interface FramedFeature { code: string; parentCode: string | null }
+
+/**
+ * Which polygon codes stay bright, or null when the whole map is in play.
+ *
+ * Exported and pure so the rule is tested without a renderer. An island and a
+ * sales area are both a set of provinces to keep bright; Jabodetabek is the
+ * same idea one level down, as a set of kabupaten.
+ *
+ * Null once an administrative area is drilled: the geometry on screen already
+ * IS that area's children and there is nothing left to dim.
+ *
+ * `loadedFeatures` is needed only for the two halves of Area 1. Membership is
+ * decided by `isJabodetabek` on each feature's province and code, never by a
+ * code list: DKI is wholly inside Jabodetabek and so is answered by province.
+ * Both halves are filtered from the same features, so they cannot disagree
+ * about one. Before the geometry arrives the complement is unknown, and an
+ * empty set would dim the whole map for a frame, so null (dim nothing) it is.
+ */
+export function framedCodes(
+  drill: DrillState,
+  loadedFeatures?: readonly FramedFeature[],
+): Set<string> | null {
+  if (drill.areaCode !== null) return null
+
+  const salesArea = drill.salesAreaCode ? salesAreaByCode(drill.salesAreaCode) : null
+  if (salesArea?.parent) {
+    if (!loadedFeatures) return null
+    const wanted = salesArea.code === 'jabodetabek'
+    return new Set(
+      loadedFeatures
+        .filter((f) => isJabodetabek({ provinceCode: f.parentCode ?? '', kabCode: f.code }) === wanted)
+        .map((f) => f.code),
+    )
+  }
+  if (salesArea) return new Set(salesArea.provinces)
+
+  if (drill.islandCode === null) return null
+  const island = islandByCode(drill.islandCode)
+  return island ? new Set(island.provinces) : null
+}
+
 function ZonaMapInner({
   areas, markers, drill, selection, whitespaceOnly, hasAnyData, onSelect, onNavigate,
 }: Props) {
-  const { collection, loading, error } = useGeometry(drill.level, drill.areaCode)
+  const { collection, loading, error } = useGeometry(
+    drill.level, drill.areaCode, drill.salesAreaCode,
+  )
   const svgRef = useRef<SVGSVGElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
 
@@ -157,7 +203,9 @@ function ZonaMapInner({
   // effect: drilling refits the projection, so the old pan/zoom is meaningless
   // and must not be carried across. The island belongs in the key because it
   // reframes the same geometry.
-  const viewKey = `${drill.level}:${drill.areaCode ?? ''}:${drill.islandCode ?? ''}:${W}x${H}`
+  const viewKey =
+    `${drill.level}:${drill.areaCode ?? ''}:${drill.islandCode ?? ''}:` +
+    `${drill.salesAreaCode ?? ''}:${W}x${H}`
   const [stored, setStored] = useState<View & { key: string }>({
     key: viewKey, ...IDENTITY,
   })
@@ -172,29 +220,33 @@ function ZonaMapInner({
     [collection, W, H],
   )
 
-  /** The provinces framed and kept bright, or null when no island is open. */
-  const islandProvinces = useMemo(() => {
-    // Only the island VIEW itself: once an area is drilled the geometry is
-    // already that area's children and there is nothing to dim.
-    if (drill.areaCode !== null || drill.islandCode === null) return null
-    const island = islandByCode(drill.islandCode)
-    return island ? new Set(island.provinces) : null
-  }, [drill.areaCode, drill.islandCode])
+  /** The polygons framed and kept bright, or null when nothing is dimmed. */
+  const framed = useMemo(
+    () => framedCodes(
+      drill,
+      proj?.features.map((f) => ({
+        code: codeOfFeature(f as AreaFeature, drill.level),
+        parentCode: (f as AreaFeature).properties.parentCode ?? null,
+      })),
+    ),
+    [drill, proj],
+  )
 
-  // An island has no geometry file, so its extent is the union of its member
-  // provinces' PROJECTED bounds — fitBox takes viewBox coordinates, not lon/lat.
-  const islandBox = useMemo<Box | null>(() => {
-    if (!proj || !islandProvinces) return null
+  // An island or a sales area has no geometry file of its own, so its extent is
+  // the union of the framed polygons' PROJECTED bounds — fitBox takes viewBox
+  // coordinates, not lon/lat.
+  const framedBox = useMemo<Box | null>(() => {
+    if (!proj || !framed) return null
     const boxes = proj.features
-      .filter((f) => islandProvinces.has(codeOfFeature(f as AreaFeature, 'province')))
+      .filter((f) => framed.has(codeOfFeature(f as AreaFeature, drill.level)))
       .map((f) => proj.bounds(f as AreaFeature))
       .filter((b) => b.every(Number.isFinite))
     return unionBox(boxes)
-  }, [proj, islandProvinces])
+  }, [proj, framed, drill.level])
 
   // Derived, never assigned in an effect: the fitted island is simply where
   // this view key starts, so a manual pan afterwards still survives.
-  const base = islandBox ? fitBox(islandBox, W, H) : IDENTITY
+  const base = framedBox ? fitBox(framedBox, W, H) : IDENTITY
   const view: View = stored.key === viewKey ? stored : base
 
   const byCode = useMemo(() => new Map(areas.map((a) => [a.code, a])), [areas])
@@ -366,8 +418,8 @@ function ZonaMapInner({
             // coastline and the country stops being readable. A dimmed
             // province keeps its true national numbers, so clicking one still
             // tells the truth — and drills normally.
-            const outsideIsland = islandProvinces !== null && !islandProvinces.has(code)
-            const dim = (whitespaceOnly && !isWhitespace) || outsideIsland
+            const outsideFrame = framed !== null && !framed.has(code)
+            const dim = (whitespaceOnly && !isWhitespace) || outsideFrame
 
             const activate = () => {
               onSelect({ kind: 'area', id: code })
