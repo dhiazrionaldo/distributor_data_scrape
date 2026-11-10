@@ -8,6 +8,7 @@ import type { Selection } from '@/lib/zonasi/client/useZones'
 import { readDrill, type Crumb } from '@/lib/zonasi/client/useDrillDown'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import { islandByCode } from '@/lib/zonasi/geo/islands'
+import { salesAreaByCode, isJabodetabek } from '@/lib/zonasi/geo/salesAreas'
 import { summarize } from '@/lib/zonasi/query/summarize'
 import { buildZoneSummary } from '@/lib/zonasi/client/zoneSummary'
 import type { ZoneRow } from '@/lib/zonasi/client/zoneSummary'
@@ -81,6 +82,15 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
   // from the same array the payload already shipped — no round trip.
   const scopedMarkers = useMemo(() => {
     if (drill.areaCode === null) {
+      const salesArea = drill.salesAreaCode ? salesAreaByCode(drill.salesAreaCode) : null
+      if (salesArea) {
+        const inArea = new Set(salesArea.provinces)
+        const half = salesArea.parent !== null
+        const wanted = salesArea.code === 'jabodetabek'
+        return visibleMarkers.filter(
+          (m) => inArea.has(m.provinceCode) && (!half || isJabodetabek(m) === wanted),
+        )
+      }
       if (drill.islandCode === null) return visibleMarkers
       const inIsland = new Set(islandByCode(drill.islandCode)?.provinces ?? [])
       return visibleMarkers.filter((m) => inIsland.has(m.provinceCode))
@@ -148,6 +158,7 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
     level: drill.level,
     areaCode: drill.areaCode,
     islandCode: drill.islandCode,
+    salesAreaCode: drill.salesAreaCode,
     selectedMarkerId: selection?.kind === 'marker' ? selection.id : null,
   }
 
@@ -201,38 +212,53 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
   const onNavigate = useCallback((crumb: Crumb | null) => {
     setReviewOpen(false)
     if (!crumb) {
-      patch({ level: null, area: null, island: null, sel: null }, 'push')
+      patch({ level: null, area: null, island: null, sarea: null, sel: null }, 'push')
       return
     }
     if (crumb.kind === 'island') {
-      patch({ level: null, area: null, island: crumb.code, sel: null }, 'push')
+      patch({ level: null, area: null, island: crumb.code, sarea: null, sel: null }, 'push')
       return
     }
-    // Type narrowing only. Navigating to a sales area is wired in a later
-    // task; patching sarea here would leave it sticky and stop going home.
-    if (crumb.kind === 'salesArea') return
+    if (crumb.kind === 'salesArea') {
+      patch({ level: null, area: null, island: null, sarea: crumb.code, sel: null }, 'push')
+      return
+    }
     const next = childLevel(crumb.area.level)
     if (!next) return
     patch(
+      // The sales area is kept: drilling from Jabodetabek into Kota Bekasi is
+      // still a step taken through Jabodetabek, and the trail must say so.
       { level: next, area: crumb.area.code, island: null, sel: null },
       'push',
     )
   }, [patch])
 
-  /** A band chip: an island opens the island view, an area drills into it. */
+  /** A band chip: an island or a sales area opens its view, an administrative
+   *  area drills into it. */
   const onPickRow = useCallback((row: ZoneRow) => {
     if (row.kind === 'island') {
       // Resolved rather than cast: ZoneRow.code is a plain string because a
-      // row may be either, and the lookup is what proves which.
+      // row may be any of three kinds, and the lookup is what proves which.
       const island = islandByCode(row.code)
       if (island) {
         onNavigate({ kind: 'island', code: island.code, name: island.name })
       }
       return
     }
+    if (row.kind === 'salesArea') {
+      const sa = salesAreaByCode(row.code)
+      if (sa) onNavigate({ kind: 'salesArea', code: sa.code, name: sa.name })
+      return
+    }
     const area = areaByCode(row.code)
     if (area) onNavigate({ kind: 'area', area })
   }, [onNavigate])
+
+  /** The grouping toggle in the band. A display choice, so it replaces rather
+   *  than pushes: the back button should not walk through every toggle. */
+  const onGrouping = useCallback((code: string) => {
+    patch({ grup: code === 'area' || code === 'provinsi' ? null : code }, 'replace')
+  }, [patch])
 
   // Escape climbs one level at a time: review panel, then marker (or anything
   // opened over the area list, which returns to the list), then one step up
@@ -421,7 +447,7 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
             summary={summary}
             paneOpen={pane.open}
             onPick={onPickRow}
-            onGrouping={() => {}} // TODO(Task 7): wire the real handler
+            onGrouping={onGrouping}
           />
 
           {/* The map owns its own positioning context: the mode toggle and the

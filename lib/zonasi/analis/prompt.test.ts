@@ -64,7 +64,7 @@ describe('SYSTEM_PROMPT — the business it serves', () => {
 describe('viewContext', () => {
   it('names the open zone', () => {
     const out = viewContext(
-      { level: 'kabupaten', areaCode: 'jawa-barat', islandCode: null, selectedMarkerId: null },
+      { level: 'kabupaten', areaCode: 'jawa-barat', islandCode: null, salesAreaCode: null, selectedMarkerId: null },
       'Jawa Barat',
     )
     expect(out).toContain('Jawa Barat')
@@ -72,7 +72,7 @@ describe('viewContext', () => {
 
   it('says so when the user is looking at the whole country', () => {
     const out = viewContext(
-      { level: 'province', areaCode: null, islandCode: null, selectedMarkerId: null },
+      { level: 'province', areaCode: null, islandCode: null, salesAreaCode: null, selectedMarkerId: null },
       null,
     )
     expect(out).toContain('seluruh Indonesia')

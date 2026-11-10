@@ -6,6 +6,7 @@
  */
 import { areaByCode, ancestorsOf, childrenOf } from '@/lib/zonasi/geo/areas'
 import { islandByCode } from '@/lib/zonasi/geo/islands'
+import { salesAreaByCode } from '@/lib/zonasi/geo/salesAreas'
 import type { DrillState } from '@/lib/zonasi/client/useDrillDown'
 import type { ProvinceCode } from '@/lib/zonasi/types'
 
@@ -22,6 +23,10 @@ function everyProvince(): ProvinceCode[] {
 
 export function scopeProvinces(drill: DrillState): ProvinceCode[] {
   if (drill.areaCode === null) {
+    // Before the island, matching the precedence everywhere else. The export is
+    // province-granular, so a half of Area 1 ticks the provinces it draws from.
+    const salesArea = drill.salesAreaCode ? salesAreaByCode(drill.salesAreaCode) : null
+    if (salesArea) return [...salesArea.provinces]
     const island = drill.islandCode ? islandByCode(drill.islandCode) : null
     return island ? island.provinces : everyProvince()
   }

@@ -25,6 +25,11 @@ export interface AnalisView {
   level: AreaLevel
   areaCode: string | null
   islandCode: string | null
+  /** The sales area framing the view, when one is open. Teaching the
+   *  assistant to REASON across areas is a prompt and tool-schema change that
+   *  belongs with the next analis change; this only tells it what is on
+   *  screen. */
+  salesAreaCode: string | null
   selectedMarkerId: string | null
 }
 

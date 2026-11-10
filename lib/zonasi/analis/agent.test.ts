@@ -12,6 +12,7 @@ const view = {
   level: 'province' as const,
   areaCode: null,
   islandCode: null,
+  salesAreaCode: null,
   selectedMarkerId: null,
 }
 

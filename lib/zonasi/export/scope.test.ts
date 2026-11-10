@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { scopeProvinces } from './scope'
 import { allProvinces } from '@/lib/zonasi/provinces'
 import { islandByCode } from '@/lib/zonasi/geo/islands'
+import { salesAreaByCode } from '@/lib/zonasi/geo/salesAreas'
 import type { DrillState } from '@/lib/zonasi/client/useDrillDown'
 
 const drill = (over: Partial<DrillState> = {}): DrillState => ({
@@ -39,5 +40,30 @@ describe('scopeProvinces', () => {
   it('falls back to every province when the area code is unknown', () => {
     expect(scopeProvinces(drill({ level: 'kecamatan', areaCode: 'nowhere' })))
       .toHaveLength(allProvinces().length)
+  })
+
+  it('offers a top-level sales area its own provinces', () => {
+    expect(scopeProvinces(drill({ salesAreaCode: 'area-2' })))
+      .toEqual(salesAreaByCode('area-2')!.provinces)
+  })
+
+  // The export is province-granular, so a half of Area 1 ticks the provinces it
+  // draws from; a slightly wide default is the right failure direction.
+  it('offers both halves of Area 1 the provinces they draw from', () => {
+    expect(scopeProvinces(drill({ salesAreaCode: 'jabodetabek' })))
+      .toEqual(['dki-jakarta', 'jawa-barat', 'banten'])
+    expect(scopeProvinces(drill({ salesAreaCode: 'luar-jabodetabek' })))
+      .toEqual(['jawa-barat', 'banten'])
+  })
+
+  it('prefers a sales area over an island when both are set', () => {
+    expect(scopeProvinces(drill({ salesAreaCode: 'area-2', islandCode: 'jawa' })))
+      .toEqual(salesAreaByCode('area-2')!.provinces)
+  })
+
+  it('lets a drilled province win over a set sales area', () => {
+    expect(scopeProvinces(drill({
+      level: 'kabupaten', areaCode: 'jawa-barat', salesAreaCode: 'jabodetabek', islandCode: 'jawa',
+    }))).toEqual(['jawa-barat'])
   })
 })
