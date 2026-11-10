@@ -14,7 +14,8 @@
     "recheck": "tsx --env-file-if-exists=.env scripts/recheck-places.ts",
     "score": "tsx --env-file-if-exists=.env scripts/score-places.ts",
     "import:visits": "tsx --env-file-if-exists=.env scripts/import-visits.ts",
-    "build:geo": "tsx --env-file-if-exists=.env scripts/build-geo.ts"
+    "build:geo": "tsx --env-file-if-exists=.env scripts/build-geo.ts",
+    "build:sarea-geo": "tsx --env-file-if-exists=.env scripts/build-sarea-geo.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.124.0",

@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { allAreas } from './areas'
 import {
   allSalesAreas, salesAreaByCode, salesAreaOf, isJabodetabek, JABODETABEK_KAB,
@@ -97,5 +99,29 @@ describe('isJabodetabek', () => {
 
   it('rejects a marker from another area outright', () => {
     expect(isJabodetabek({ provinceCode: 'jawa-tengah', kabCode: null })).toBe(false)
+  })
+})
+
+describe('the generated Area 1 geometry', () => {
+  const file = path.resolve(process.cwd(), 'public/geo/sarea/area-1.json')
+
+  it('exists, so the map is never asked to frame an unbuilt polygon', () => {
+    expect(fs.existsSync(file), 'run: npm run build:sarea-geo').toBe(true)
+  })
+
+  it('holds every kabupaten of Area 1, not just the Jabodetabek ones', () => {
+    const fc = JSON.parse(fs.readFileSync(file, 'utf-8')) as {
+      features: { properties: { code: string; parentCode: string } }[]
+    }
+    const parents = new Set(fc.features.map((f) => f.properties.parentCode))
+    expect([...parents].sort()).toEqual(['banten', 'dki-jakarta', 'jawa-barat'])
+
+    // "Luar Jabodetabek" needs the other 27, which is why the file is the
+    // whole of Area 1 rather than the 14 Jabodetabek features.
+    const codes = new Set(fc.features.map((f) => f.properties.code))
+    for (const code of JABODETABEK_KAB) {
+      expect(codes.has(code), `${code} missing from the generated file`).toBe(true)
+    }
+    expect(codes.size).toBeGreaterThan(JABODETABEK_KAB.size + 6)
   })
 })
