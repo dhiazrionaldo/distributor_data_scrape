@@ -47,6 +47,10 @@ const NATIONAL: DrillState = {
   level: 'province', areaCode: null, islandCode: null, salesAreaCode: null, grouping: 'area', trail: [],
 }
 
+// The island grouping: these tests assert on islands, which is no longer the
+// default national view.
+const BY_ISLAND: DrillState = { ...NATIONAL, grouping: 'pulau' }
+
 const rowFor = (rows: ZoneRow[], code: string) =>
   rows.find((r) => r.code === code)
 
@@ -58,7 +62,7 @@ describe('buildZoneSummary — national', () => {
         marker({ provinceCode: 'jawa-timur' }),
         marker({ provinceCode: 'riau', kind: 'customer' }),
       ],
-      drill: NATIONAL,
+      drill: BY_ISLAND,
     })
 
     expect(s.title).toBe('Indonesia')
@@ -76,7 +80,7 @@ describe('buildZoneSummary — national', () => {
         marker({ provinceCode: 'bali' }),
         marker({ provinceCode: 'jawa-barat' }),
       ],
-      drill: NATIONAL,
+      drill: BY_ISLAND,
     })
 
     expect(s.rows[0].code).toBe('bali-nusra')
@@ -92,7 +96,7 @@ describe('buildZoneSummary — national', () => {
         marker({ provinceCode: 'bali' }),
         marker({ provinceCode: 'bali', kind: 'customer' }),
       ],
-      drill: NATIONAL,
+      drill: BY_ISLAND,
     })
 
     // Both have one prospect; Bali & Nusa Tenggara also has a customer.
@@ -110,7 +114,7 @@ describe('buildZoneSummary — national', () => {
         marker({ provinceCode: 'jawa-barat' }),
         marker({ provinceCode: 'jawa-barat', located: 'none' }),
       ],
-      drill: NATIONAL,
+      drill: BY_ISLAND,
     })
     expect(rowFor(s.rows, 'jawa')!.prospects).toBe(1)
     expect(s.totals.prospects).toBe(1)
@@ -123,7 +127,7 @@ describe('buildZoneSummary — national', () => {
         marker({ provinceCode: 'riau' }),
         marker({ provinceCode: 'riau', kind: 'customer' }),
       ],
-      drill: NATIONAL,
+      drill: BY_ISLAND,
     })
 
     expect(s.totals.prospects).toBe(s.rows.reduce((n, r) => n + r.prospects, 0))
@@ -140,7 +144,7 @@ describe('buildZoneSummary — national', () => {
         marker({ provinceCode: 'jawa-barat' }),
         marker({ provinceCode: 'riau' }),
       ],
-      drill: NATIONAL,
+      drill: BY_ISLAND,
     })
 
     expect(rowFor(s.rows, 'jawa')!.share).toBe(1)
@@ -154,7 +158,7 @@ describe('buildZoneSummary — national', () => {
         marker({ provinceCode: 'riau' }),
         marker({ provinceCode: 'jawa-barat', kind: 'customer' }),
       ],
-      drill: NATIONAL,
+      drill: BY_ISLAND,
     })
     expect(rowFor(s.rows, 'sumatera')!.whitespace).toBe(true)
     expect(rowFor(s.rows, 'jawa')!.whitespace).toBe(false)
@@ -218,5 +222,117 @@ describe('buildZoneSummary — deeper levels', () => {
     expect(s.levelNoun).toBe('Kecamatan')
     expect(s.rows.length).toBeGreaterThan(0)
     expect(s.totals.prospects).toBe(0)
+  })
+})
+
+const national = (over: Partial<DrillState> = {}): DrillState => ({ ...NATIONAL, ...over })
+const mk = (provinceCode: string, over: Partial<Marker> = {}): Marker =>
+  marker({ provinceCode, kabCode: null, ...over })
+
+describe('the national grouping', () => {
+  const markers = [
+    mk('dki-jakarta'),
+    mk('jawa-tengah'),
+    mk('kalimantan-barat'),
+    mk('riau'),
+    mk('maluku-utara'),
+  ]
+
+  it('shows the four areas by default', () => {
+    const s = buildZoneSummary({ markers, drill: national() })
+    expect(s.levelNoun).toBe('Area')
+    expect(s.rows.map((r) => r.code).sort()).toEqual([
+      'area-1', 'area-2', 'area-3', 'area-4',
+    ])
+    expect(s.rows.every((r) => r.kind === 'salesArea')).toBe(true)
+  })
+
+  it('still shows the seven islands when that grouping is chosen', () => {
+    const s = buildZoneSummary({ markers, drill: national({ grouping: 'pulau' }) })
+    expect(s.levelNoun).toBe('Pulau')
+    expect(s.rows).toHaveLength(7)
+  })
+
+  // The property the whole design rests on: two ways of cutting the same
+  // country must report the same country.
+  it('reports the same totals whichever grouping is chosen', () => {
+    const byArea = buildZoneSummary({ markers, drill: national() })
+    const byIsland = buildZoneSummary({ markers, drill: national({ grouping: 'pulau' }) })
+    expect(byArea.totals).toEqual(byIsland.totals)
+    expect(byArea.totals.prospects).toBe(5)
+  })
+
+  it('offers both groupings to choose between', () => {
+    const s = buildZoneSummary({ markers, drill: national() })
+    expect(s.groupings.map((g) => g.code)).toEqual(['area', 'pulau'])
+    expect(s.grouping).toBe('area')
+  })
+})
+
+describe('an open sales area', () => {
+  const markers = [
+    mk('dki-jakarta'),
+    mk('jawa-barat', { kabCode: '32.75' }),  // Kota Bekasi - Jabodetabek
+    mk('jawa-barat', { kabCode: '32.73' }),  // Kota Bandung - outside
+    mk('banten', { kabCode: '36.74' }),      // Tangsel - Jabodetabek
+    mk('jawa-tengah'),                        // Area 2, must not leak in
+  ]
+
+  it('breaks Area 1 into its provinces', () => {
+    const s = buildZoneSummary({
+      markers, drill: national({ salesAreaCode: 'area-1' }),
+    })
+    expect(s.title).toBe('Area 1')
+    expect(s.rows.map((r) => r.code).sort()).toEqual([
+      'banten', 'dki-jakarta', 'jawa-barat',
+    ])
+    expect(s.totals.prospects).toBe(4)
+  })
+
+  it('offers the Jabodetabek grouping only inside Area 1', () => {
+    const one = buildZoneSummary({ markers, drill: national({ salesAreaCode: 'area-1' }) })
+    expect(one.groupings.map((g) => g.code)).toEqual(['provinsi', 'jabodetabek'])
+
+    const two = buildZoneSummary({ markers, drill: national({ salesAreaCode: 'area-2' }) })
+    expect(two.groupings).toEqual([])
+  })
+
+  it('splits Area 1 into Jabodetabek and the rest', () => {
+    const s = buildZoneSummary({
+      markers,
+      drill: national({ salesAreaCode: 'area-1', grouping: 'jabodetabek' }),
+    })
+    const by = new Map(s.rows.map((r) => [r.code, r.prospects]))
+    expect(by.get('jabodetabek')).toBe(3)       // DKI + Kota Bekasi + Tangsel
+    expect(by.get('luar-jabodetabek')).toBe(1)  // Kota Bandung
+  })
+
+  // Exhaustive, which is why the header can be trusted.
+  it('adds up to the same Area 1 either way', () => {
+    const byProvince = buildZoneSummary({ markers, drill: national({ salesAreaCode: 'area-1' }) })
+    const bySplit = buildZoneSummary({
+      markers, drill: national({ salesAreaCode: 'area-1', grouping: 'jabodetabek' }),
+    })
+    expect(bySplit.totals).toEqual(byProvince.totals)
+  })
+
+  it('breaks Jabodetabek into its kabupaten', () => {
+    const s = buildZoneSummary({
+      markers, drill: national({ salesAreaCode: 'jabodetabek' }),
+    })
+    expect(s.title).toBe('Jabodetabek')
+    expect(s.levelNoun).toBe('Kabupaten/Kota')
+    expect(s.rows.some((r) => r.code === '32.75')).toBe(true)
+    expect(s.rows.some((r) => r.code === '32.73')).toBe(false)
+  })
+})
+
+describe('markers no polygon claimed', () => {
+  it('leaves them out of every grouping', () => {
+    const s = buildZoneSummary({
+      markers: [mk('dki-jakarta'), mk('dki-jakarta', { located: 'none' })],
+      drill: national(),
+    })
+    expect(s.totals.prospects).toBe(1)
   })
 })
