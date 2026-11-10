@@ -32,7 +32,7 @@ async function post(body: unknown): Promise<Response> {
 
 beforeEach(() => {
   auth.signedIn = true
-  db.exec('DELETE FROM matches; DELETE FROM places; DELETE FROM customers;')
+  db.exec('DELETE FROM matches; DELETE FROM places; DELETE FROM customers; DELETE FROM customer_edits;')
   upsertPlaces(db, [place('p1')])
   upsertCustomers(db, [{
     code: 'C1', title: 'PT', name: 'PT KACA', nameNorm: 'PT KACA',
@@ -42,6 +42,35 @@ beforeEach(() => {
 })
 
 describe('POST /api/match', () => {
+  // The map's review queue and /manage/places are two doors into the same
+  // decision, so confirming from the map must also give the customer row the
+  // exact point the scrape has. Through `confirmMatch`, shared by both.
+  it('gives the confirmed customer the place coordinates', async () => {
+    const cid = listCustomers(db)[0].id
+    expect(listCustomers(db)[0].lat).toBeNull()
+
+    const res = await post({ placeId: 'p1', customerId: cid, status: 'confirmed' })
+    expect(res.status).toBe(200)
+
+    const c = listCustomers(db)[0]
+    expect(c.lat).toBe(-6.2)
+    expect(c.lng).toBe(106.8)
+    expect(c.geocodeStatus).toBe('exact')
+  })
+
+  it('refuses a confirmation that names no customer', async () => {
+    const res = await post({ placeId: 'p1', status: 'confirmed' })
+    expect(res.status).toBe(400)
+    expect(listMatches(db)).toHaveLength(0)
+  })
+
+  // A rejection says nothing about any customer row, so it must not touch one.
+  it('leaves the customer alone on a rejection', async () => {
+    const cid = listCustomers(db)[0].id
+    await post({ placeId: 'p1', customerId: cid, status: 'rejected', reason: 'sudah tutup' })
+    expect(listCustomers(db)[0].lat).toBeNull()
+  })
+
   // The map is public; the verdict is not. This route used to be the one way
   // into `matches` that took no session at all, so a visitor could rewrite
   // every shop's status with one curl.

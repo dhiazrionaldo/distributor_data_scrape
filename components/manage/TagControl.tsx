@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useTransition } from 'react'
-import { Ban, Check, Link2, Loader2, UserCheck, X } from 'lucide-react'
+import { Ban, Check, Info, Link2, Loader2, UserCheck, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -137,20 +137,39 @@ export const REASON_COPY: Record<ReasonChoice, {
   label: string
   placeholder: string
   save: string
+  /** What the write does beyond the status, said before it is pressed. */
+  note: string
 }> = {
   customer: {
     title: 'Tandai sebagai Customer MGF',
     label: 'Alasan (opsional)',
     placeholder: 'Mis. cocok dengan data ERP, dikonfirmasi saat kunjungan…',
     save: 'Tandai Customer',
+    note: 'Data Customer yang ditautkan akan dilengkapi titik lokasi presisi dari prospek ini, dan nomor telepon atau alamat yang belum ada.',
   },
   prospek: {
     title: 'Tandai bukan Customer',
     label: 'Alasan',
     placeholder: 'Mis. sudah tutup, bukan jenis usaha yang sesuai, duplikat lokasi…',
     save: 'Tandai bukan Customer',
+    note: 'Status Customer tidak berubah; keputusan ini hanya tentang lokasi ini.',
   },
 }
+
+/**
+ * The picker's own wording, exported for the same reason REASON_COPY is: it
+ * renders inside a command dialog's portal.
+ *
+ * "Pilih Customer" was the whole misunderstanding. It reads as choosing what
+ * this place becomes, while what it does is point the place at a row that is
+ * already in the database — which is why marking places as customers never
+ * grew Data Customer. The title now names the action and the note says where
+ * a new customer is actually made.
+ */
+export const PICKER_COPY = {
+  title: 'Hubungkan ke Customer yang ada',
+  note: 'Pilih Customer MGF yang sudah terdaftar. Ini tidak membuat Customer baru — untuk itu gunakan “Daftarkan jadi Customer MGF” di menu baris.',
+} as const
 
 /**
  * Asks why, then records the decision.
@@ -232,6 +251,11 @@ export function TagReasonDialog({
             </p>
           )}
         </div>
+
+        <p className="flex items-start gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {copy.note}
+        </p>
 
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={onDone}>Batal</Button>
@@ -385,11 +409,12 @@ export function CustomerPicker({
     <CommandDialog
       open
       onOpenChange={(open) => { if (!open) onClose() }}
-      title="Pilih Customer"
+      title={PICKER_COPY.title}
       description={placeName}
     >
       <Command shouldFilter={false}>
         <CommandInput value={query} onValueChange={setQuery} placeholder="Cari Customer…" />
+        <p className="border-b px-3 py-2 text-xs text-muted-foreground">{PICKER_COPY.note}</p>
         <CommandList>
           <CommandEmpty>Tidak ditemukan.</CommandEmpty>
           <CommandGroup heading="Customer">

@@ -7,7 +7,7 @@ vi.mock('@/app/manage/actions', () => ({ setTag: vi.fn(), searchCustomers: vi.fn
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 import {
-  TagStatus, TagReason, REASON_COPY, confirmableCustomer, type PlaceTag,
+  TagStatus, TagReason, REASON_COPY, PICKER_COPY, confirmableCustomer, type PlaceTag,
 } from './TagControl'
 
 /** A match row as the page hands it over; `reason` and `decidedAt` default to
@@ -177,5 +177,28 @@ describe('REASON_COPY', () => {
   it('words both titles the way the Status cell and the cards do', () => {
     expect(REASON_COPY.customer.title).toContain('Customer MGF')
     expect(REASON_COPY.prospek.title).toContain('bukan Customer')
+  })
+})
+
+// The reported confusion: the picker's own title said "Pilih Customer", which
+// reads as "choose what this becomes" when what it does is point the place at
+// a customer that already exists. Registering a new one lives in the row
+// menu's first item instead.
+describe('PICKER_COPY', () => {
+  it('says the picker links to a customer that already exists', () => {
+    expect(PICKER_COPY.title).toBe('Hubungkan ke Customer yang ada')
+    expect(PICKER_COPY.note).toContain('tidak membuat Customer baru')
+  })
+
+  it('points at where a new customer is made instead', () => {
+    expect(PICKER_COPY.note).toContain('Daftarkan jadi Customer MGF')
+  })
+})
+
+describe('REASON_COPY.customer', () => {
+  // A confirmation now writes to the customers table as well, so the dialog
+  // says so before it is confirmed.
+  it('says what confirming does to the customer row', () => {
+    expect(REASON_COPY.customer.note).toContain('titik lokasi')
   })
 })

@@ -13,7 +13,9 @@ vi.mock('./useUrlParams', () => ({
   useUrlParams: () => ({ push: () => {}, pending: false }),
 }))
 
-import { PlaceTable, type PlaceTableRow } from './PlaceTable'
+import {
+  PlaceTable, ROW_MENU_COPY, offersRegister, type PlaceTableRow,
+} from './PlaceTable'
 import type { PlaceTag } from './TagControl'
 
 const tagOf = (over: Partial<PlaceTag>): PlaceTag => ({
@@ -24,7 +26,7 @@ const tagOf = (over: Partial<PlaceTag>): PlaceTag => ({
 const row = (over: Partial<PlaceTableRow> = {}): PlaceTableRow => ({
   placeId: 'P1', name: 'Toko Kaca', address: 'Jl. Test 1', city: 'Jakarta',
   areaName: 'Jakarta Pusat', provinceCode: 'dki-jakarta', kind: 'retail',
-  rating: null, ratingCount: null, lat: -6.2, lng: 106.8, edited: false,
+  rating: null, ratingCount: null, phone: null, lat: -6.2, lng: 106.8, edited: false,
   tag: null, visit: null, ...over,
 })
 
@@ -34,6 +36,41 @@ const html = (rows: PlaceTableRow[]) =>
     total: rows.length, pageNum: 1, pages: 1, perPage: 50,
     query: '', prov: '', kind: '', tag: '', kelayakan: '',
   }))
+
+// The reported bug: "Tandai Customer" opened a picker of customers that
+// already exist, so no amount of tagging ever grew Data Customer. The menu now
+// leads with registering the prospect as a customer of its own.
+describe('row menu offers', () => {
+  it('leads with registering the prospect, not with picking a customer', () => {
+    expect(ROW_MENU_COPY.register).toBe('Daftarkan jadi Customer MGF…')
+  })
+
+  it('says plainly that the other item picks an existing customer', () => {
+    expect(ROW_MENU_COPY.linkExisting).toBe('Hubungkan ke Customer yang ada…')
+    expect(ROW_MENU_COPY.relink).toBe('Ganti Customer…')
+  })
+
+  it('offers registration to a place nobody has ruled on', () => {
+    expect(offersRegister('prospect-none')).toBe(true)
+  })
+
+  // Rejecting says "not that customer", not "not a customer at all", so this
+  // is exactly the row that may still become one in its own right.
+  it('offers registration to a rejected place', () => {
+    expect(offersRegister('prospect-rejected')).toBe(true)
+  })
+
+  // A suggestion already names an ERP customer; registering would mint a
+  // second row for the same business. The Status cell offers Konfirmasi/Tolak
+  // instead, and registration comes back once the suggestion is rejected.
+  // Same predicate the server applies in registerAsCustomer, so the menu
+  // cannot offer something the write would refuse.
+  it('withholds registration from a place that is already a customer', () => {
+    expect(offersRegister('customer-auto')).toBe(false)
+    expect(offersRegister('customer-review')).toBe(false)
+    expect(offersRegister('customer-confirmed')).toBe(false)
+  })
+})
 
 describe('PlaceTable', () => {
   it('gives the reason a column of its own', () => {

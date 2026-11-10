@@ -98,6 +98,19 @@ export function applyCustomerPatch(
   const safe = pick(patch, CUSTOMER_PATCHABLE)
   const merged = { ...base, ...safe } as CustomerRow
   if (Object.hasOwn(safe, 'name')) merged.nameNorm = normalizeCompanyName(merged.name)
+  // geocodeStatus is derived from the point, the way nameNorm is derived from
+  // the name, so a patch that moves the point must restate it or the row
+  // contradicts itself: `zones.ts` draws a marker as a guess on
+  // `geocodeStatus !== 'exact'`, and the customers summary card reads 'failed'
+  // as "no coordinates at all". A coordinate typed into CustomerDialog, or
+  // carried over from a confirmed place, was invisible to both.
+  //
+  // Only a patch that mentions the point may restate it — a patch about the
+  // phone must not promote a city_centroid guess — and `updateManualCustomer`
+  // derives it from the same two values, so the overlay and the M- path agree.
+  if (Object.hasOwn(safe, 'lat') || Object.hasOwn(safe, 'lng')) {
+    merged.geocodeStatus = merged.lat !== null && merged.lng !== null ? 'exact' : 'failed'
+  }
   return merged
 }
 

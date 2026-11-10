@@ -1,6 +1,7 @@
 import { getSession } from '@/lib/zonasi/auth/session'
 import { getDb } from '@/lib/zonasi/db/connection'
 import { getMatch, putMatch } from '@/lib/zonasi/db/repository'
+import { confirmMatch } from '@/lib/zonasi/manage/confirm'
 import { validateReason } from '@/lib/zonasi/manage/tagging'
 import type { MatchStatus } from '@/lib/zonasi/types'
 
@@ -61,15 +62,39 @@ export async function POST(request: Request): Promise<Response> {
   if (!checked.ok) return Response.json({ error: checked.error }, { status: 400 })
 
   const db = getDb()
+
+  if (body.status === 'confirmed') {
+    // A confirmation must name a live customer. Writing `customer_id: null`
+    // with status 'confirmed' used to be allowed here, and `markerStateOf`
+    // reads exactly that row back as 'prospect-none' — a decision the operator
+    // took, saved, and then watched the map ignore.
+    if (typeof body.customerId !== 'number') {
+      return Response.json(
+        { error: 'customerId is required to confirm a match' },
+        { status: 400 },
+      )
+    }
+    // The same function /manage/places calls, so confirming from the map also
+    // gives the customer row the exact point the scrape has. Two doors, one
+    // decision.
+    const res = confirmMatch(db, {
+      placeId: body.placeId,
+      customerId: body.customerId,
+      reason: checked.reason,
+    })
+    if (!res.ok) return Response.json({ error: res.error }, { status: 400 })
+    return Response.json({ ok: true })
+  }
+
   putMatch(db, {
     placeId: body.placeId,
     // A rejection keeps the customer it was decided against: the queue sends
     // the suggested customer along with the verdict, and "not PT Kaca" is what
     // the reason is written about. markerStateOf answers 'rejected' before it
     // looks at the customer, so no status anywhere changes because of this.
-    customerId: body.status === 'confirmed'
-      ? body.customerId ?? null
-      : body.customerId ?? getMatch(db, body.placeId)?.customerId ?? null,
+    // Nothing is written to that customer row — a rejection is a statement
+    // about the place.
+    customerId: body.customerId ?? getMatch(db, body.placeId)?.customerId ?? null,
     score: 1,
     status: body.status,
     reason: checked.reason,

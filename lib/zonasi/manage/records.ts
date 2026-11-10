@@ -13,7 +13,13 @@ import { MANUAL_PREFIX, isManual } from '@/lib/zonasi/origin'
 
 export { MANUAL_PREFIX, isManual }
 
-export interface ManualCustomerInput {
+/**
+ * A type alias rather than an interface on purpose: an interface has no
+ * implicit index signature, so it cannot be passed to `putCustomerEdit`, whose
+ * patch parameter is a `Record<string, unknown>`. `saveCustomer` hands this
+ * exact object over as an overlay patch.
+ */
+export type ManualCustomerInput = {
   title: string | null
   name: string
   addr1: string | null

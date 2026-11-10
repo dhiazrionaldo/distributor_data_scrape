@@ -46,6 +46,34 @@ describe('applyCustomerPatch', () => {
     expect(merged.nameNorm).toBe('KERAMIK BARU')
   })
 
+  // Same reason nameNorm is recomputed above: geocodeStatus is derived from
+  // the coordinates, so a patch that moves the point and leaves the status
+  // behind produces a row that contradicts itself. The map reads
+  // `geocodeStatus !== 'exact'` to draw a marker as a guess, and the customers
+  // summary card reads 'failed' as "no coordinates at all" — so a hand-fixed
+  // or scrape-fixed coordinate stayed invisible to both.
+  it('derives geocodeStatus from patched coordinates', () => {
+    upsertCustomers(db, [customer('C1')])
+    const base = listCustomers(db)[0]
+    expect(base.geocodeStatus).toBe('failed')
+    const merged = applyCustomerPatch(base, { lat: -6.2088, lng: 106.8456 })
+    expect(merged.geocodeStatus).toBe('exact')
+  })
+
+  it('calls a patch that clears the coordinates failed again', () => {
+    upsertCustomers(db, [customer('C1')])
+    const base = applyCustomerPatch(listCustomers(db)[0], { lat: -6.2, lng: 106.8 })
+    expect(applyCustomerPatch(base, { lat: null, lng: null }).geocodeStatus).toBe('failed')
+  })
+
+  // Only a patch that touches the point may restate it. A patch about the
+  // phone must not promote a city-centroid guess to 'exact'.
+  it('leaves geocodeStatus alone when the patch says nothing about the point', () => {
+    upsertCustomers(db, [customer('C1')])
+    const base = { ...listCustomers(db)[0], lat: -6.1, lng: 106.8, geocodeStatus: 'city_centroid' as const }
+    expect(applyCustomerPatch(base, { phone: '021-999' }).geocodeStatus).toBe('city_centroid')
+  })
+
   it('ignores keys that are not patchable', () => {
     upsertCustomers(db, [customer('C1')])
     const base = listCustomers(db)[0]

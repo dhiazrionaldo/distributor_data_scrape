@@ -177,6 +177,7 @@ export default async function PlacesPage({
             kind: p.kind,
             rating: p.rating,
             ratingCount: p.ratingCount,
+            phone: p.phone,
             lat: p.lat,
             lng: p.lng,
             edited: edits.has(p.placeId) && !edits.get(p.placeId)!.deleted,

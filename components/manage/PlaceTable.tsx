@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react'
 import {
   Ban, Eraser, ExternalLink, Link2, MoreHorizontal, Pencil, SearchX, Star, Trash2,
-  Undo2,
+  Undo2, UserPlus,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import {
@@ -30,13 +30,18 @@ import { KIND_LABEL } from './labels'
 import { useUrlParams } from './useUrlParams'
 import { RowCheckbox, SelectionBar, VisitCell, type PlaceVisit } from './VisitControl'
 import { isCustomerState } from '@/lib/zonasi/matchState'
+import type { MarkerState } from '@/lib/zonasi/matchState'
 import { tickedRows } from '@/lib/zonasi/manage/selection'
+import { RegisterCustomerDialog } from './RegisterCustomerDialog'
 
 export interface PlaceTableRow extends PlaceFormValues {
   /** City, or the kabupaten the point falls in when Google gave none. */
   areaName: string | null
   rating: number | null
   ratingCount: number | null
+  /** Google's number. Carried for the register dialog, which would otherwise
+   *  make the operator retype a contact the scrape already has. */
+  phone: string | null
   edited: boolean
   tag: PlaceTag | null
   /** The visit ruling in force, or null. Null on a customer row too, where the
@@ -62,6 +67,38 @@ export const VISIT_FILTER_LABEL: Record<string, string> = {
 
 const nf = new Intl.NumberFormat('id-ID')
 
+/**
+ * The Status group's wording, exported so it is checked where it is written
+ * rather than inside a dropdown portal the test renderer cannot reach.
+ *
+ * The old pair said the opposite of what it did: "Tandai sebagai Customer…"
+ * opened a search box of customers that already exist, which links this place
+ * to one of them and adds nothing to Data Customer. Each label now names its
+ * own outcome — one registers a new customer, the other points at an old one.
+ */
+export const ROW_MENU_COPY = {
+  register: 'Daftarkan jadi Customer MGF…',
+  linkExisting: 'Hubungkan ke Customer yang ada…',
+  relink: 'Ganti Customer…',
+  pickOther: 'Pilih Customer lain…',
+  reject: 'Tandai bukan Customer…',
+  clear: 'Hapus status',
+} as const
+
+/**
+ * Whether this row may be registered as a customer of its own.
+ *
+ * Not while it is already one, under any of the three customer states. A
+ * suggestion ('auto'/'review') already names an ERP customer, so registering
+ * would mint a second row for the same business — the Status cell offers
+ * Konfirmasi/Tolak there instead, and this comes back if the suggestion is
+ * rejected. `registerAsCustomer` refuses the same set on the server, by this
+ * same predicate, so the menu cannot offer a write that would fail.
+ */
+export function offersRegister(state: MarkerState): boolean {
+  return !isCustomerState(state)
+}
+
 type Pending =
   | { kind: 'delete'; row: PlaceTableRow }
   | { kind: 'revert'; row: PlaceTableRow }
@@ -79,10 +116,13 @@ type Pending =
  * a place AS a customer, and "Bukan Prospect Customer" wrote the rejection.
  */
 function RowMenu({
-  row, onEdit, onLink, onReject, onConfirm,
+  row, onEdit, onRegister, onLink, onReject, onConfirm,
 }: {
   row: PlaceTableRow
   onEdit: () => void
+  /** Opens the register dialog: the prospect becomes a customer in its own
+   *  right, and Data Customer grows by one. */
+  onRegister: () => void
   /** Opens the picker: the one thing the Status cell's buttons cannot do. */
   onLink: () => void
   onReject: () => void
@@ -102,6 +142,15 @@ function RowMenu({
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Status</DropdownMenuLabel>
+          {/* First, because it is what "jadikan Customer" nearly always means:
+              this shop has become a customer, so Data Customer should have a
+              row for it. The item below only re-points the place at a customer
+              that is already there. */}
+          {offersRegister(state ?? 'prospect-none') && (
+            <DropdownMenuItem onClick={onRegister}>
+              <UserPlus /> {ROW_MENU_COPY.register}
+            </DropdownMenuItem>
+          )}
           {/* A suggestion already carries its own Konfirmasi button in the
               Status cell one column over — `confirmableCustomer` decides both,
               so the two cannot disagree — and repeating that offer here was
@@ -110,12 +159,12 @@ function RowMenu({
           <DropdownMenuItem onClick={onLink}>
             <Link2 />
             {suggested
-              ? 'Pilih Customer lain…'
-              : state === 'customer-confirmed' ? 'Ganti Customer…' : 'Pilih Customer…'}
+              ? ROW_MENU_COPY.pickOther
+              : state === 'customer-confirmed' ? ROW_MENU_COPY.relink : ROW_MENU_COPY.linkExisting}
           </DropdownMenuItem>
           {state !== 'prospect-rejected' && (
             <DropdownMenuItem onClick={onReject}>
-              <Ban /> Tandai bukan Customer…
+              <Ban /> {ROW_MENU_COPY.reject}
             </DropdownMenuItem>
           )}
           {/* Offered whenever there is a row to delete, which is all this
@@ -123,7 +172,7 @@ function RowMenu({
               most need clearing: a match pointing at a deleted customer. */}
           {row.tag !== null && (
             <DropdownMenuItem onClick={() => void apply('belum')}>
-              <Eraser /> Hapus status
+              <Eraser /> {ROW_MENU_COPY.clear}
             </DropdownMenuItem>
           )}
         </DropdownMenuGroup>
@@ -178,6 +227,7 @@ export function PlaceTable({
   // hand-made one would have no Google identity to match against.
   const [editing, setEditing] = useState<PlaceFormValues | undefined>(undefined)
   const [linking, setLinking] = useState<PlaceTableRow | null>(null)
+  const [registering, setRegistering] = useState<PlaceTableRow | null>(null)
   // The one dialog every tag decision from this menu goes through, so a reason
   // cannot be skipped by taking a different route to the same write.
   const [asking, setAsking] = useState<{
@@ -373,6 +423,7 @@ export function PlaceTable({
                     <RowMenu
                       row={row}
                       onEdit={() => setEditing(row)}
+                      onRegister={() => setRegistering(row)}
                       onLink={() => setLinking(row)}
                       onReject={() => setAsking({ row, choice: 'prospek' })}
                       onConfirm={setConfirm}
@@ -395,6 +446,14 @@ export function PlaceTable({
           place={editing}
           provinces={provinces}
           onOpenChange={(open) => { if (!open) setEditing(undefined) }}
+        />
+      )}
+
+      {registering && (
+        <RegisterCustomerDialog
+          place={registering}
+          provinces={provinces}
+          onOpenChange={(open) => { if (!open) setRegistering(null) }}
         />
       )}
 

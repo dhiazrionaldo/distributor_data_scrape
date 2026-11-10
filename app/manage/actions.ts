@@ -14,6 +14,8 @@ import {
   createCustomer, updateManualCustomer, deleteCustomer, isManual, deletePlace,
 } from '@/lib/zonasi/manage/records'
 import { resolveProvince } from '@/lib/zonasi/provinces'
+import { readCustomerInput, inIndonesia } from '@/lib/zonasi/manage/customerForm'
+import { confirmMatch, registerAsCustomer } from '@/lib/zonasi/manage/confirm'
 import {
   listCustomers, getMatch, putMatch,
   putVisitRulings, listVisitRulingHistory, listPlaces, type VisitRulingRow,
@@ -85,42 +87,17 @@ function str(form: FormData, key: string): string | null {
   return raw.length ? raw : null
 }
 
-/** Indonesia's bounding box, generously rounded. */
-function inIndonesia(lat: number, lng: number): boolean {
-  return lat >= -11.5 && lat <= 6.5 && lng >= 94.5 && lng <= 141.5
-}
-
 export async function saveCustomer(_prev: FormState, form: FormData): Promise<FormState> {
   await requireSession()
 
-  const name = str(form, 'name')
-  const city = str(form, 'city')
-  if (!name) return { ok: false, error: 'Nama wajib diisi.' }
-  if (!city) return { ok: false, error: 'Kota wajib diisi.' }
-
-  const province = resolveProvince(str(form, 'provinceCode') ?? city)
-  if (!province) {
-    return { ok: false, error: 'Provinsi wajib diisi.' }
-  }
-
-  const lat = num(form, 'lat')
-  const lng = num(form, 'lng')
-  if ((lat === null) !== (lng === null)) {
-    return { ok: false, error: 'Isi latitude dan longitude, atau kosongkan keduanya.' }
-  }
-  if (lat !== null && lng !== null && !inIndonesia(lat, lng)) {
-    return { ok: false, error: 'Koordinat di luar wilayah Indonesia.' }
-  }
+  // The same five checks `registerCustomer` applies, read from one place so
+  // the two screens cannot disagree about whether a row is saveable.
+  const read = readCustomerInput(form)
+  if (!read.ok) return { ok: false, error: read.error }
+  const patch = read.input
 
   const db = getDb()
   const code = str(form, 'code')
-  const patch = {
-    title: str(form, 'title'),
-    name, city, provinceCode: province,
-    addr1: str(form, 'addr1'), addr2: str(form, 'addr2'), addr3: str(form, 'addr3'),
-    postal: str(form, 'postal'), phone: str(form, 'phone'),
-    lat, lng,
-  }
 
   if (!code) {
     createCustomer(db, patch)
@@ -255,10 +232,12 @@ export async function setTag(form: FormData): Promise<TagResult> {
     if (customerId === null) {
       return { ok: false, error: 'Customer tidak ditemukan. Muat ulang halaman.' }
     }
-    // score 1: a human said so, which outranks any similarity number.
-    putMatch(db, {
-      placeId, customerId, score: 1, status: 'confirmed', reason: checked.reason,
-    })
+    // Not a bare putMatch any more. Confirming is also a statement about the
+    // customer row — it gets the exact point the scrape has and the geocoder
+    // never found — and `confirmMatch` is shared with the map's review queue so
+    // the two doors into this decision do the same thing.
+    const res = confirmMatch(db, { placeId, customerId, reason: checked.reason })
+    if (!res.ok) return res
   } else if (tag === 'prospek') {
     // Carry the customer forward instead of blanking it. The operator has just
     // said this place is not that customer, and "not PT Kaca" is a more useful
@@ -275,8 +254,49 @@ export async function setTag(form: FormData): Promise<TagResult> {
   }
 
   revalidatePath('/manage/places')
+  // A confirmation can now change a customer row (its coordinates, a phone the
+  // ERP never had), so the Data Customer screen is stale after this too.
+  revalidatePath('/manage/customers')
   revalidatePath('/')
   return { ok: true }
+}
+
+/**
+ * Registers a prospect as a Customer MGF in its own right.
+ *
+ * The other half of `setTag`'s `customer` branch, and the half that was
+ * missing: that branch points a place at a customer the database already
+ * holds, so marking places as customers all day never moved the count on
+ * /manage/customers. This one creates the row — an `M-` customer built from
+ * the values the operator confirmed in the dialog — and then links the place
+ * to it, so the place stops being a prospect by the same rule as before.
+ *
+ * Shaped for `useActionState` like `saveCustomer`, because the dialog is a
+ * form with field-level problems to report, not a one-click decision.
+ */
+export async function registerCustomer(_prev: FormState, form: FormData): Promise<FormState> {
+  await requireSession()
+
+  const placeId = str(form, 'placeId')
+  if (!placeId) return { ok: false, error: 'Data tidak lengkap. Muat ulang halaman.' }
+
+  // 'customer' rather than a literal: the reason is optional for a
+  // confirmation and `requiresReason` is the one place that decides so.
+  const checked = validateReason('customer', form.get('reason'))
+  if (!checked.ok) return { ok: false, error: checked.error }
+
+  const read = readCustomerInput(form)
+  if (!read.ok) return { ok: false, error: read.error }
+
+  const res = registerAsCustomer(getDb(), {
+    placeId, input: read.input, reason: checked.reason,
+  })
+  if (!res.ok) return { ok: false, error: res.error }
+
+  revalidatePath('/manage/places')
+  revalidatePath('/manage/customers')
+  revalidatePath('/')
+  return { ok: true, error: null }
 }
 
 /**
