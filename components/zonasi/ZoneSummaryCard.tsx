@@ -230,23 +230,23 @@ function ZoneChip({
         {row.name}
       </span>
 
-      <span className="flex items-baseline gap-1.5">
+      {/* <span className="flex items-baseline gap-1.5"> */}
         <span
-          className="font-mono text-[18px] font-semibold leading-none"
+          className="font-mono text-[10px] font-semibold leading-none"
           style={{ color: 'var(--color-marker-customer)' }}
         >
-          {nf.format(row.customers)}
+          Customer : {nf.format(row.customers)}
         </span>
-        <span>
+        {/* <span>
           /
-        </span>
+        </span> */}
         <span
-          className="font-mono text-[12px] leading-none"
+          className="font-mono text-[10px] leading-none"
           style={{ color: 'var(--color-marker-prospect)' }}
         >
-          {nf.format(row.prospects)}
+          Prospects : {nf.format(row.prospects)}
         </span>
-      </span>
+      {/* </span> */}
 
       {/* Relative to the biggest row on screen, so the strip stays readable at
           every level rather than flat at the deepest one. */}

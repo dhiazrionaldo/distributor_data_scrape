@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   buildProjectionFor, codeOfFeature, nameOfFeature,
 } from '@/lib/zonasi/client/projection'
@@ -95,7 +95,7 @@ interface Props {
   onNavigate: (crumb: Crumb | null) => void
 }
 
-export function ZonaMap({
+function ZonaMapInner({
   areas, markers, drill, selection, whitespaceOnly, hasAnyData, onSelect, onNavigate,
 }: Props) {
   const { collection, loading, error } = useGeometry(drill.level, drill.areaCode)
@@ -124,19 +124,32 @@ export function ZonaMap({
       }
     }
 
+    // Measured once immediately — the first paint must not wait — and
+    // afterwards only once the size has held still. A new W or H rebuilds the
+    // projection and re-renders every polygon, which costs far more than one
+    // frame, so measuring per frame during an animated resize (the filter rail
+    // opening, a window drag) starves the animation instead of following it.
+    // The SVG scales to its box meanwhile and snaps to the refit at the end.
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const settle = () => {
+      if (timer !== null) clearTimeout(timer)
+      timer = setTimeout(measure, 120)
+    }
+
     measure()
 
     const ro =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(settle)
     ro?.observe(el)
     // Belt and braces: the observer covers layout changes the window does not
     // report (the lg breakpoint moving the side panels), and the window
     // listener covers environments where observer callbacks are throttled.
-    window.addEventListener('resize', measure)
+    window.addEventListener('resize', settle)
 
     return () => {
+      if (timer !== null) clearTimeout(timer)
       ro?.disconnect()
-      window.removeEventListener('resize', measure)
+      window.removeEventListener('resize', settle)
     }
   }, [])
 
@@ -571,6 +584,15 @@ export function ZonaMap({
     </div>
   )
 }
+
+/**
+ * Memoised because the screen above re-renders on every piece of its own UI
+ * state, and reconciling a country's worth of paths costs far more than one
+ * frame — enough on its own to stall the filter rail's open/close animation.
+ * Safe to skip: every prop is stable by identity (ZonasiScreen builds each
+ * one with useMemo or useCallback), so a real change still re-renders.
+ */
+export const ZonaMap = memo(ZonaMapInner)
 
 function ZoomButton({
   label, title, onClick, disabled = false,
