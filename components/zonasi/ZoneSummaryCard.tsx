@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ZoneRow, ZoneSummary } from '@/lib/zonasi/client/zoneSummary'
+import type { Grouping, ZoneRow, ZoneSummary } from '@/lib/zonasi/client/zoneSummary'
 
 const nf = new Intl.NumberFormat('id-ID')
 
@@ -21,11 +21,12 @@ const FADE = 28
  * instead of expanding downwards.
  */
 export function ZoneSummaryCard({
-  summary, paneOpen, onPick,
+  summary, paneOpen, onPick, onGrouping,
 }: {
   summary: ZoneSummary
   paneOpen: boolean
   onPick: (row: ZoneRow) => void
+  onGrouping: (code: Grouping['code']) => void
 }) {
   const empty = summary.rows.length === 0
   const scroller = useRef<HTMLDivElement>(null)
@@ -118,6 +119,31 @@ export function ZoneSummaryCard({
         >
           {summary.title}
         </span>
+        {summary.groupings.length > 0 && (
+          <div
+            role="group"
+            aria-label="Kelompokkan menurut"
+            className="mt-0.5 flex w-fit rounded border border-border p-px"
+          >
+            {summary.groupings.map((g) => (
+              <button
+                key={g.code}
+                type="button"
+                aria-pressed={summary.grouping === g.code}
+                onClick={() => onGrouping(g.code)}
+                className={
+                  'rounded px-1.5 py-px text-[10px] font-medium leading-tight ' +
+                  'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring ' +
+                  (summary.grouping === g.code
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground')
+                }
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        )}
         {/* Switching a filter changes these numbers with no other signal, so
             the change is announced rather than silent. */}
         <span aria-live="polite" className="text-[11px] leading-tight">

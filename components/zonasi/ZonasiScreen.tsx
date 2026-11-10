@@ -421,6 +421,7 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
             summary={summary}
             paneOpen={pane.open}
             onPick={onPickRow}
+            onGrouping={() => {}} // TODO(Task 7): wire the real handler
           />
 
           {/* The map owns its own positioning context: the mode toggle and the
