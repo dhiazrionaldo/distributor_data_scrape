@@ -7,7 +7,7 @@ import {
 import type { AreaFeature } from '@/lib/zonasi/client/projection'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import { islandByCode } from '@/lib/zonasi/geo/islands'
-import { salesAreaByCode, isJabodetabek } from '@/lib/zonasi/geo/salesAreas'
+import { salesAreaByCode, kabInSalesArea } from '@/lib/zonasi/geo/salesAreas'
 import {
   useGeometry, crumbName, type DrillState, type Crumb,
 } from '@/lib/zonasi/client/useDrillDown'
@@ -110,7 +110,7 @@ export interface FramedFeature { code: string; parentCode: string | null }
  * IS that area's children and there is nothing left to dim.
  *
  * `loadedFeatures` is needed only for the two halves of Area 1. Membership is
- * decided by `isJabodetabek` on each feature's province and code, never by a
+ * decided by `kabInSalesArea` on each feature's province and code, never by a
  * code list: DKI is wholly inside Jabodetabek and so is answered by province.
  * Both halves are filtered from the same features, so they cannot disagree
  * about one. Before the geometry arrives the complement is unknown, and an
@@ -125,10 +125,9 @@ export function framedCodes(
   const salesArea = drill.salesAreaCode ? salesAreaByCode(drill.salesAreaCode) : null
   if (salesArea?.parent) {
     if (!loadedFeatures) return null
-    const wanted = salesArea.code === 'jabodetabek'
     return new Set(
       loadedFeatures
-        .filter((f) => isJabodetabek({ provinceCode: f.parentCode ?? '', kabCode: f.code }) === wanted)
+        .filter((f) => kabInSalesArea(f.code, f.parentCode ?? null, salesArea))
         .map((f) => f.code),
     )
   }
@@ -201,8 +200,8 @@ function ZonaMapInner({
 
   // The view is keyed by the zone on screen and derived, not reset in an
   // effect: drilling refits the projection, so the old pan/zoom is meaningless
-  // and must not be carried across. The island belongs in the key because it
-  // reframes the same geometry.
+  // and must not be carried across. The island and the sales area belong in the
+  // key because each reframes the same geometry.
   const viewKey =
     `${drill.level}:${drill.areaCode ?? ''}:${drill.islandCode ?? ''}:` +
     `${drill.salesAreaCode ?? ''}:${W}x${H}`

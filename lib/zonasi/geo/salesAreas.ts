@@ -30,8 +30,6 @@ export interface SalesArea {
   provinces: ProvinceCode[]
   /** null for the four that partition the country. */
   parent: SalesAreaCode | null
-  /** Set when membership is decided by kabupaten rather than by province. */
-  kabupaten: string[] | null
 }
 
 /** The eight Jabodetabek kabupaten/kota outside DKI. DKI is whole, so it needs
@@ -53,7 +51,6 @@ const TOP_LEVEL: SalesArea[] = [
     name: 'Area 1',
     provinces: ['dki-jakarta', 'jawa-barat', 'banten'],
     parent: null,
-    kabupaten: null,
   },
   {
     code: 'area-2',
@@ -63,7 +60,6 @@ const TOP_LEVEL: SalesArea[] = [
       'bali', 'nusa-tenggara-barat', 'nusa-tenggara-timur',
     ],
     parent: null,
-    kabupaten: null,
   },
   {
     code: 'area-3',
@@ -78,7 +74,6 @@ const TOP_LEVEL: SalesArea[] = [
       'papua-barat', 'papua-barat-daya',
     ],
     parent: null,
-    kabupaten: null,
   },
   {
     code: 'area-4',
@@ -89,7 +84,6 @@ const TOP_LEVEL: SalesArea[] = [
       'kepulauan-bangka-belitung', 'kepulauan-riau',
     ],
     parent: null,
-    kabupaten: null,
   },
 ]
 
@@ -104,14 +98,12 @@ const AREA_1_PARTS: SalesArea[] = [
     name: 'Jabodetabek',
     provinces: ['dki-jakarta', 'jawa-barat', 'banten'],
     parent: 'area-1',
-    kabupaten: [...JABODETABEK_KAB],
   },
   {
     code: 'luar-jabodetabek',
     name: 'Luar Jabodetabek',
     provinces: ['jawa-barat', 'banten'],
     parent: 'area-1',
-    kabupaten: null,
   },
 ]
 
@@ -153,4 +145,33 @@ export function isJabodetabek(
   if (m.provinceCode === 'dki-jakarta') return true
   if (m.provinceCode !== 'jawa-barat' && m.provinceCode !== 'banten') return false
   return m.kabCode !== null && JABODETABEK_KAB.has(m.kabCode)
+}
+
+/**
+ * Whether a marker belongs to a sales area or to one half of Area 1.
+ *
+ * The one place the rule lives. A top-level area is decided by province; a half
+ * adds the `isJabodetabek` test, with the polarity taken from the area itself so
+ * no caller writes `code === 'jabodetabek'` and a third half cannot be silently
+ * misclassified at five sites.
+ */
+export function markerInSalesArea(
+  m: { provinceCode: string; kabCode: string | null },
+  area: SalesArea,
+): boolean {
+  if (!area.provinces.includes(m.provinceCode as ProvinceCode)) return false
+  if (area.parent === null) return true
+  return isJabodetabek(m) === (area.code === 'jabodetabek')
+}
+
+/**
+ * The same rule for a kabupaten feature or record, which has a code and a
+ * parent province instead of a marker. A null parent belongs to no province.
+ */
+export function kabInSalesArea(
+  code: string,
+  parentCode: string | null,
+  area: SalesArea,
+): boolean {
+  return markerInSalesArea({ provinceCode: parentCode ?? '', kabCode: code }, area)
 }

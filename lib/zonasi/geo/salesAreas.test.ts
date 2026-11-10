@@ -4,6 +4,7 @@ import path from 'node:path'
 import { allAreas } from './areas'
 import {
   allSalesAreas, salesAreaByCode, salesAreaOf, isJabodetabek, JABODETABEK_KAB,
+  markerInSalesArea, kabInSalesArea,
 } from './salesAreas'
 
 const provinceCodes = allAreas()
@@ -132,5 +133,59 @@ describe('the generated Area 1 geometry', () => {
       return src.features.map((f) => f.properties.code)
     })
     expect([...codes].sort()).toEqual([...new Set(sourceCodes)].sort())
+  })
+})
+
+describe('markerInSalesArea', () => {
+  const area1 = salesAreaByCode('area-1')!
+  const jabo = salesAreaByCode('jabodetabek')!
+  const luar = salesAreaByCode('luar-jabodetabek')!
+  const dki = { provinceCode: 'dki-jakarta', kabCode: null }
+  const bekasi = { provinceCode: 'jawa-barat', kabCode: '32.75' }
+  const bandung = { provinceCode: 'jawa-barat', kabCode: '32.73' }
+  const surabaya = { provinceCode: 'jawa-timur', kabCode: '35.78' }
+
+  it('decides a top-level area by province alone', () => {
+    expect(markerInSalesArea(dki, area1)).toBe(true)
+    expect(markerInSalesArea(bandung, area1)).toBe(true)
+    expect(markerInSalesArea(surabaya, area1)).toBe(false)
+  })
+
+  it('puts a DKI marker with no kabupaten in Jabodetabek, never outside it', () => {
+    expect(markerInSalesArea(dki, jabo)).toBe(true)
+    expect(markerInSalesArea(dki, luar)).toBe(false)
+  })
+
+  it('splits Jawa Barat by kabupaten, with opposite polarity for the halves', () => {
+    expect(markerInSalesArea(bekasi, jabo)).toBe(true)
+    expect(markerInSalesArea(bekasi, luar)).toBe(false)
+    expect(markerInSalesArea(bandung, jabo)).toBe(false)
+    expect(markerInSalesArea(bandung, luar)).toBe(true)
+  })
+
+  it('keeps a marker outside Area 1 out of both halves', () => {
+    expect(markerInSalesArea(surabaya, jabo)).toBe(false)
+    expect(markerInSalesArea(surabaya, luar)).toBe(false)
+  })
+})
+
+describe('kabInSalesArea', () => {
+  const area1 = salesAreaByCode('area-1')!
+  const jabo = salesAreaByCode('jabodetabek')!
+  const luar = salesAreaByCode('luar-jabodetabek')!
+
+  it('agrees with markerInSalesArea for a kabupaten', () => {
+    expect(kabInSalesArea('32.75', 'jawa-barat', jabo)).toBe(true)
+    expect(kabInSalesArea('32.75', 'jawa-barat', luar)).toBe(false)
+    expect(kabInSalesArea('32.73', 'jawa-barat', luar)).toBe(true)
+    expect(kabInSalesArea('32.73', 'jawa-barat', jabo)).toBe(false)
+    expect(kabInSalesArea('31.71', 'dki-jakarta', jabo)).toBe(true)
+    expect(kabInSalesArea('32.73', 'jawa-barat', area1)).toBe(true)
+  })
+
+  it('rejects a kabupaten outside Area 1 and one with no parent', () => {
+    expect(kabInSalesArea('35.78', 'jawa-timur', jabo)).toBe(false)
+    expect(kabInSalesArea('35.78', 'jawa-timur', area1)).toBe(false)
+    expect(kabInSalesArea('32.75', null, jabo)).toBe(false)
   })
 })

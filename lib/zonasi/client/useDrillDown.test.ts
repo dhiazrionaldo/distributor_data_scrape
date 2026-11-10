@@ -11,14 +11,14 @@ describe('readDrill', () => {
     expect(d.trail).toEqual([])
   })
 
-  it('reads a kabupaten view', () => {
+  it('reads a kabupaten view (grup=pulau)', () => {
     const d = readDrill(sp('level=kabupaten&area=jawa-barat&grup=pulau'))
     expect(d.level).toBe('kabupaten')
     expect(d.areaCode).toBe('jawa-barat')
     expect(d.trail.map(crumbName)).toEqual(['Jawa', 'Jawa Barat'])
   })
 
-  it('builds a root-first trail for a kecamatan view', () => {
+  it('builds a root-first trail for a kecamatan view (grup=pulau)', () => {
     const d = readDrill(sp('level=kecamatan&area=32.16&grup=pulau'))
     expect(d.trail.map(crumbName)).toEqual(['Jawa', 'Jawa Barat', 'Bekasi'])
   })
@@ -90,7 +90,7 @@ describe('readDrill — islands', () => {
     expect(d.trail.map(crumbName)).toEqual(['Jawa', 'Jawa Barat'])
   })
 
-  it('marks the first crumb of a drilled trail as an island', () => {
+  it('marks the first crumb of a drilled trail as an island (grup=pulau)', () => {
     const [first] = readDrill(sp('level=kabupaten&area=jawa-barat&grup=pulau')).trail
     expect(first.kind).toBe('island')
   })
@@ -197,6 +197,13 @@ describe('geometryUrl', () => {
   it('sends both halves of Area 1 to the generated collection', () => {
     expect(geometryUrl('kabupaten', null, 'jabodetabek')).toBe('/geo/sarea/area-1.json')
     expect(geometryUrl('kabupaten', null, 'luar-jabodetabek')).toBe('/geo/sarea/area-1.json')
+  })
+
+  // Below the half the merged collection is wrong: drilling Kota Bekasi from
+  // the Jabodetabek view must fetch its kecamatan, not Area 1's kabupaten.
+  it('reads the drilled parent once something is drilled, even inside a half', () => {
+    expect(geometryUrl('kecamatan', '32.75', 'jabodetabek')).toBe('/geo/kec/32.75.json')
+    expect(geometryUrl('kecamatan', '32.73', 'luar-jabodetabek')).toBe('/geo/kec/32.73.json')
   })
 
   it('keeps a top-level area on the province map, which is what it frames', () => {

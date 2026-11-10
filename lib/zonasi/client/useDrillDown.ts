@@ -170,7 +170,9 @@ export function geometryUrl(
   // Both halves of Area 1 read one generated collection and differ only in
   // which half is kept bright, so the two views cannot drift apart.
   const salesArea = salesAreaCode ? salesAreaByCode(salesAreaCode) : null
-  if (salesArea?.parent) return `/geo/sarea/${salesArea.parent}.json`
+  // Only while nothing is drilled: `readDrill` keeps the half's code below a
+  // drill, and a drilled parent must read its own geometry.
+  if (parentCode === null && salesArea?.parent) return `/geo/sarea/${salesArea.parent}.json`
 
   if (level === 'province') return '/geo/indonesia-provinces.json'
   if (level === 'kabupaten') return `/geo/kab/${parentCode}.json`

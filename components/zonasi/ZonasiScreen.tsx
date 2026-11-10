@@ -8,7 +8,7 @@ import type { Selection } from '@/lib/zonasi/client/useZones'
 import { readDrill, type Crumb } from '@/lib/zonasi/client/useDrillDown'
 import { areaByCode, childLevel } from '@/lib/zonasi/geo/areas'
 import { islandByCode } from '@/lib/zonasi/geo/islands'
-import { salesAreaByCode, isJabodetabek } from '@/lib/zonasi/geo/salesAreas'
+import { salesAreaByCode, markerInSalesArea } from '@/lib/zonasi/geo/salesAreas'
 import { summarize } from '@/lib/zonasi/query/summarize'
 import { buildZoneSummary, summarizeHalfKabupaten } from '@/lib/zonasi/client/zoneSummary'
 import type { ZoneRow } from '@/lib/zonasi/client/zoneSummary'
@@ -84,12 +84,7 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
     if (drill.areaCode === null) {
       const salesArea = drill.salesAreaCode ? salesAreaByCode(drill.salesAreaCode) : null
       if (salesArea) {
-        const inArea = new Set(salesArea.provinces)
-        const half = salesArea.parent !== null
-        const wanted = salesArea.code === 'jabodetabek'
-        return visibleMarkers.filter(
-          (m) => inArea.has(m.provinceCode) && (!half || isJabodetabek(m) === wanted),
-        )
+        return visibleMarkers.filter((m) => markerInSalesArea(m, salesArea))
       }
       if (drill.islandCode === null) return visibleMarkers
       const inIsland = new Set(islandByCode(drill.islandCode)?.provinces ?? [])
@@ -217,15 +212,15 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
   const onNavigate = useCallback((crumb: Crumb | null) => {
     setReviewOpen(false)
     if (!crumb) {
-      patch({ level: null, area: null, island: null, sarea: null, sel: null }, 'push')
+      patch({ level: null, area: null, island: null, sarea: null, grup: null, sel: null }, 'push')
       return
     }
     if (crumb.kind === 'island') {
-      patch({ level: null, area: null, island: crumb.code, sarea: null, sel: null }, 'push')
+      patch({ level: null, area: null, island: crumb.code, sarea: null, grup: null, sel: null }, 'push')
       return
     }
     if (crumb.kind === 'salesArea') {
-      patch({ level: null, area: null, island: null, sarea: crumb.code, sel: null }, 'push')
+      patch({ level: null, area: null, island: null, sarea: crumb.code, grup: null, sel: null }, 'push')
       return
     }
     const next = childLevel(crumb.area.level)

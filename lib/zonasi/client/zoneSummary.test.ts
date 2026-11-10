@@ -55,7 +55,7 @@ const BY_ISLAND: DrillState = { ...NATIONAL, grouping: 'pulau' }
 const rowFor = (rows: ZoneRow[], code: string) =>
   rows.find((r) => r.code === code)
 
-describe('buildZoneSummary — national', () => {
+describe('buildZoneSummary — national, by island', () => {
   it('breaks the country into islands', () => {
     const s = buildZoneSummary({
       markers: [
