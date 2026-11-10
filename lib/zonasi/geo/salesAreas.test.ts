@@ -122,6 +122,15 @@ describe('the generated Area 1 geometry', () => {
     for (const code of JABODETABEK_KAB) {
       expect(codes.has(code), `${code} missing from the generated file`).toBe(true)
     }
-    expect(codes.size).toBeGreaterThan(JABODETABEK_KAB.size + 6)
+    // Derived from the source slices rather than a count: a province joining or
+    // leaving Area 1 changes the expected set, and a generated file that has
+    // drifted from the sources fails here.
+    const sourceCodes = salesAreaByCode('area-1')!.provinces.flatMap((p) => {
+      const src = JSON.parse(
+        fs.readFileSync(path.resolve(process.cwd(), `public/geo/kab/${p}.json`), 'utf-8'),
+      ) as { features: { properties: { code: string } }[] }
+      return src.features.map((f) => f.properties.code)
+    })
+    expect([...codes].sort()).toEqual([...new Set(sourceCodes)].sort())
   })
 })
