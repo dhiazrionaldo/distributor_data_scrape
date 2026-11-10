@@ -1,6 +1,6 @@
 'use client'
 
-import { crumbName, type Crumb } from '@/lib/zonasi/client/useDrillDown'
+import { crumbKey, crumbName, type Crumb } from '@/lib/zonasi/client/useDrillDown'
 
 export function Breadcrumb({
   trail, onNavigate,
@@ -22,7 +22,7 @@ export function Breadcrumb({
       />
       {trail.map((c, i) => (
         <span
-          key={c.kind === 'island' ? `island:${c.code}` : `area:${c.area.code}`}
+          key={crumbKey(c)}
           className="flex items-center gap-1"
         >
           <span aria-hidden className="text-muted-foreground">

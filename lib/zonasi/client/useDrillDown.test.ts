@@ -12,14 +12,14 @@ describe('readDrill', () => {
   })
 
   it('reads a kabupaten view', () => {
-    const d = readDrill(sp('level=kabupaten&area=jawa-barat'))
+    const d = readDrill(sp('level=kabupaten&area=jawa-barat&grup=pulau'))
     expect(d.level).toBe('kabupaten')
     expect(d.areaCode).toBe('jawa-barat')
     expect(d.trail.map(crumbName)).toEqual(['Jawa', 'Jawa Barat'])
   })
 
   it('builds a root-first trail for a kecamatan view', () => {
-    const d = readDrill(sp('level=kecamatan&area=32.16'))
+    const d = readDrill(sp('level=kecamatan&area=32.16&grup=pulau'))
     expect(d.trail.map(crumbName)).toEqual(['Jawa', 'Jawa Barat', 'Bekasi'])
   })
 
@@ -85,13 +85,105 @@ describe('readDrill — islands', () => {
   })
 
   it('derives the island from a drilled area, ignoring the param', () => {
-    const d = readDrill(sp('island=papua&level=kabupaten&area=jawa-barat'))
+    const d = readDrill(sp('island=papua&level=kabupaten&area=jawa-barat&grup=pulau'))
     expect(d.islandCode).toBe('jawa')
     expect(d.trail.map(crumbName)).toEqual(['Jawa', 'Jawa Barat'])
   })
 
   it('marks the first crumb of a drilled trail as an island', () => {
-    const [first] = readDrill(sp('level=kabupaten&area=jawa-barat')).trail
+    const [first] = readDrill(sp('level=kabupaten&area=jawa-barat&grup=pulau')).trail
     expect(first.kind).toBe('island')
+  })
+})
+
+const read = (q: string) => readDrill(new URLSearchParams(q))
+
+describe('readDrill and sales areas', () => {
+  it('defaults the national view to the area grouping', () => {
+    const d = read('')
+    expect(d.grouping).toBe('area')
+    expect(d.salesAreaCode).toBeNull()
+    expect(d.trail).toEqual([])
+  })
+
+  it('reads the island grouping when asked for it', () => {
+    expect(read('grup=pulau').grouping).toBe('pulau')
+  })
+
+  it('opens a sales area with a crumb of its own', () => {
+    const d = read('sarea=area-2')
+    expect(d.salesAreaCode).toBe('area-2')
+    expect(d.islandCode).toBeNull()
+    expect(d.trail.map(crumbName)).toEqual(['Area 2'])
+  })
+
+  it('opens Jabodetabek below Area 1', () => {
+    const d = read('sarea=jabodetabek')
+    expect(d.trail.map(crumbName)).toEqual(['Area 1', 'Jabodetabek'])
+    expect(d.level).toBe('kabupaten')
+  })
+
+  it('reads the Jabodetabek grouping inside Area 1', () => {
+    expect(read('sarea=area-1&grup=jabodetabek').grouping).toBe('jabodetabek')
+  })
+
+  // A shared link carrying a dead code must still open the map.
+  it('degrades an unknown sales area to the national view', () => {
+    expect(read('sarea=area-9').salesAreaCode).toBeNull()
+  })
+
+  it('lets the sales area win when a link carries an island too', () => {
+    const d = read('sarea=area-4&island=jawa')
+    expect(d.salesAreaCode).toBe('area-4')
+    expect(d.islandCode).toBeNull()
+  })
+
+  it('still opens a legacy island link', () => {
+    const d = read('island=sumatera')
+    expect(d.islandCode).toBe('sumatera')
+    expect(d.salesAreaCode).toBeNull()
+    expect(d.trail.map(crumbName)).toEqual(['Sumatera'])
+  })
+})
+
+describe('readDrill below a sales area', () => {
+  it('heads the trail with the area a drilled province belongs to', () => {
+    const d = read('level=kabupaten&area=jawa-timur')
+    expect(d.trail.map(crumbName)).toEqual(['Area 2', 'Jawa Timur'])
+  })
+
+  it('heads it with the island instead when that grouping is chosen', () => {
+    const d = read('level=kabupaten&area=jawa-timur&grup=pulau')
+    expect(d.trail.map(crumbName)).toEqual(['Jawa', 'Jawa Timur'])
+  })
+
+  // Arrived via Jabodetabek, so the province is not a step the user took.
+  it('replaces the province crumb when the route went through Jabodetabek', () => {
+    const d = read('level=kecamatan&area=32.75&sarea=jabodetabek')
+    expect(d.trail.map(crumbName)).toEqual(['Area 1', 'Jabodetabek', 'Kota Bekasi'])
+  })
+
+  it('ignores a Jabodetabek claim the drilled area contradicts', () => {
+    // Kota Bandung is not in Jabodetabek.
+    const d = read('level=kecamatan&area=32.73&sarea=jabodetabek')
+    expect(d.trail.map(crumbName)).toEqual(['Area 1', 'Jawa Barat', 'Kota Bandung'])
+  })
+})
+
+describe('geometryUrl', () => {
+  it('is unchanged for administrative levels', () => {
+    expect(geometryUrl('province', null)).toBe('/geo/indonesia-provinces.json')
+    expect(geometryUrl('kabupaten', 'jawa-barat')).toBe('/geo/kab/jawa-barat.json')
+    expect(geometryUrl('kecamatan', '32.75')).toBe('/geo/kec/32.75.json')
+  })
+
+  // Both halves read the same file and differ only in which is kept bright.
+  it('sends both halves of Area 1 to the generated collection', () => {
+    expect(geometryUrl('kabupaten', null, 'jabodetabek')).toBe('/geo/sarea/area-1.json')
+    expect(geometryUrl('kabupaten', null, 'luar-jabodetabek')).toBe('/geo/sarea/area-1.json')
+  })
+
+  it('keeps a top-level area on the province map, which is what it frames', () => {
+    expect(geometryUrl('province', null, 'area-3')).toBe('/geo/indonesia-provinces.json')
   })
 })

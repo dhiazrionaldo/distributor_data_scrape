@@ -5,7 +5,7 @@ import { islandByCode } from '@/lib/zonasi/geo/islands'
 import type { DrillState } from '@/lib/zonasi/client/useDrillDown'
 
 const drill = (over: Partial<DrillState> = {}): DrillState => ({
-  level: 'province', areaCode: null, islandCode: null, trail: [], ...over,
+  level: 'province', areaCode: null, islandCode: null, salesAreaCode: null, grouping: 'area', trail: [], ...over,
 })
 
 describe('scopeProvinces', () => {

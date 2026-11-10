@@ -44,7 +44,7 @@ function marker(over: Partial<Marker> = {}): Marker {
 }
 
 const NATIONAL: DrillState = {
-  level: 'province', areaCode: null, islandCode: null, trail: [],
+  level: 'province', areaCode: null, islandCode: null, salesAreaCode: null, grouping: 'area', trail: [],
 }
 
 const rowFor = (rows: ZoneRow[], code: string) =>
@@ -175,7 +175,7 @@ describe('buildZoneSummary — deeper levels', () => {
         marker({ provinceCode: 'riau' }),
       ],
       drill: {
-        level: 'province', areaCode: null, islandCode: 'jawa',
+        level: 'province', areaCode: null, islandCode: 'jawa', salesAreaCode: null, grouping: 'area',
         trail: [{ kind: 'island', code: 'jawa', name: 'Jawa' }],
       },
     })
@@ -196,7 +196,7 @@ describe('buildZoneSummary — deeper levels', () => {
       drill: {
         level: 'kabupaten',
         areaCode: 'jawa-barat',
-        islandCode: 'jawa',
+        islandCode: 'jawa', salesAreaCode: null, grouping: 'area',
         trail: [],
       },
     })
@@ -210,7 +210,7 @@ describe('buildZoneSummary — deeper levels', () => {
     const s = buildZoneSummary({
       markers: [],
       drill: {
-        level: 'kecamatan', areaCode: '32.16', islandCode: 'jawa', trail: [],
+        level: 'kecamatan', areaCode: '32.16', islandCode: 'jawa', salesAreaCode: null, grouping: 'area', trail: [],
       },
     })
 
