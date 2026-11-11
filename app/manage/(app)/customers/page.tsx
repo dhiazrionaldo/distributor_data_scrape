@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { CircleAlert, MapPin, MapPinOff, PencilLine, Users } from 'lucide-react'
 import { getDb } from '@/lib/zonasi/db/connection'
-import { listCustomers } from '@/lib/zonasi/db/repository'
+import { listCustomerMerges, listCustomers } from '@/lib/zonasi/db/repository'
 import { readCustomerEdits } from '@/lib/zonasi/db/overlay'
 import { filterRows, paginate, PER_PAGE } from '@/lib/zonasi/manage/query'
 import { isManual } from '@/lib/zonasi/manage/records'
@@ -9,8 +9,11 @@ import { originOf } from '@/lib/zonasi/origin'
 import {
   CUSTOMER_VIEWS, filterCustomers, locationOf, summarizeCustomers, type CustomerView,
 } from '@/lib/zonasi/manage/summary'
+import { areaByCode } from '@/lib/zonasi/geo/areas'
+import { customerAddress } from '@/lib/zonasi/match/duplicates'
 import { allProvinces } from '@/lib/zonasi/provinces'
 import { CustomerTable } from '@/components/manage/CustomerTable'
+import { MergeQueue } from '@/components/manage/MergeQueue'
 import { PageHeader } from '@/components/manage/PageHeader'
 import { StatCard } from '@/components/manage/StatCard'
 
@@ -43,7 +46,8 @@ export default async function CustomersPage({
 
   // The cards describe what search and province select; the view is what a
   // card click adds on top, so clicking one never zeroes the others.
-  const scoped = filterRows(listCustomers(db), { q, prov: prov || null })
+  const allCustomers = listCustomers(db)
+  const scoped = filterRows(allCustomers, { q, prov: prov || null })
   const s = summarizeCustomers(scoped, edited)
   const page = paginate(filterCustomers(scoped, view, edited), Number(sp.page ?? 1), PER_PAGE)
 
@@ -55,6 +59,27 @@ export default async function CustomersPage({
     const qs = params.toString()
     return qs ? `/manage/customers?${qs}` : '/manage/customers'
   }
+
+  // Built from every customer, not `scoped`: a queued pair must not vanish
+  // because the operator typed a search term or picked a province for the
+  // table below.
+  const byCode = new Map(allCustomers.map((c) => [c.code, c]))
+  const kecNameOf = (code: string | null) =>
+    code === null ? null : areaByCode(code)?.name ?? null
+  const side = (c: (typeof allCustomers)[number]) => ({
+    code: c.code, name: c.name, address: customerAddress(c), kecName: kecNameOf(c.kecCode),
+  })
+  const mergeItems = listCustomerMerges(db, 'pending').flatMap((m) => {
+    const winner = byCode.get(m.winnerCode)
+    const loser = byCode.get(m.loserCode)
+    // A pair whose rows are gone is stale: the dedupe pass ran before an edit
+    // deleted one of them. Drop it rather than render half a decision.
+    if (!winner || !loser) return []
+    return [{
+      id: m.id, nameScore: m.nameScore, addressScore: m.addressScore, metres: m.metres,
+      winner: side(winner), loser: side(loser),
+    }]
+  })
 
   const onMapPct = s.total ? Math.round((s.onMap / s.total) * 100) : 0
   const check = s.approximate + s.city
@@ -124,6 +149,8 @@ export default async function CustomersPage({
           </Link>
         )}
       </section>
+
+      <MergeQueue items={mergeItems} />
 
       <CustomerTable
         rows={page.rows.map((c) => ({
