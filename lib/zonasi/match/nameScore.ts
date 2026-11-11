@@ -46,3 +46,51 @@ export function nameTokens(raw: string): string[] {
     .filter((t) => !LEGAL_FORMS.has(t))
     .map(canonicalToken)
 }
+
+/**
+ * A token in this share of names or more is boilerplate, not identity.
+ *
+ * At 5% the generic set over the real corpus is exactly GLASS, KACA, JAYA,
+ * TOKO, ALUMINIUM, ALUMUNIUM and DAN — the seven words that 84 of 3014 names
+ * consist of entirely.
+ */
+export const DISTINCTIVE_SHARE = 0.05
+
+export interface Idf {
+  /** token -> ln(N / df). */
+  readonly weights: ReadonlyMap<string, number>
+  /** Weight for a token the corpus never contained: it cannot be boilerplate. */
+  readonly unseen: number
+  /** At or above this weight a token is distinctive. `ln(1 / DISTINCTIVE_SHARE)`. */
+  readonly distinctiveFloor: number
+}
+
+export function buildIdf(names: Iterable<string>): Idf {
+  const df = new Map<string, number>()
+  let total = 0
+  for (const name of names) {
+    total++
+    // A set per name: three mentions of KACA in one name is still one name
+    // containing KACA, which is what document frequency means.
+    for (const tok of new Set(nameTokens(name))) {
+      df.set(tok, (df.get(tok) ?? 0) + 1)
+    }
+  }
+
+  const weights = new Map<string, number>()
+  for (const [tok, count] of df) weights.set(tok, Math.log(total / count))
+
+  return {
+    weights,
+    unseen: total === 0 ? 0 : Math.log(total),
+    distinctiveFloor: Math.log(1 / DISTINCTIVE_SHARE),
+  }
+}
+
+export function weightOf(idf: Idf, token: string): number {
+  return idf.weights.get(token) ?? idf.unseen
+}
+
+export function isDistinctive(idf: Idf, token: string): boolean {
+  return weightOf(idf, token) >= idf.distinctiveFloor
+}

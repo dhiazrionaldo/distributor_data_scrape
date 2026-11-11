@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { canonicalToken, nameTokens } from './nameScore'
+import { buildIdf, weightOf, isDistinctive, DISTINCTIVE_SHARE, canonicalToken, nameTokens } from './nameScore'
 
 describe('canonicalToken', () => {
   it('folds the measured spellings of aluminium onto one token', () => {
@@ -47,5 +47,62 @@ describe('nameTokens', () => {
   it('returns an empty array for empty input', () => {
     expect(nameTokens('')).toEqual([])
     expect(nameTokens('   ')).toEqual([])
+  })
+})
+
+/**
+ * Shaped like the real corpus: KACA is in 58.5% of 3014 names, TOKO 33.2%,
+ * ALUMINIUM 29.3%, and the median name is three tokens. A distinctive word
+ * like RUKUN appears once or twice.
+ */
+function corpus(): string[] {
+  const names: string[] = []
+  for (let i = 0; i < 100; i++) {
+    names.push(i < 59 ? `TOKO KACA SHOP${i}` : `GUDANG SHOP${i}`)
+  }
+  names.push('TOKO KACA RUKUN')
+  return names
+}
+
+describe('buildIdf', () => {
+  it('weights a word in most names far below a word in one', () => {
+    const idf = buildIdf(corpus())
+    expect(weightOf(idf, 'KACA')).toBeLessThan(weightOf(idf, 'RUKUN'))
+  })
+
+  it('calls a frequent word generic and a rare word distinctive', () => {
+    const idf = buildIdf(corpus())
+    expect(isDistinctive(idf, 'KACA')).toBe(false)
+    expect(isDistinctive(idf, 'TOKO')).toBe(false)
+    expect(isDistinctive(idf, 'RUKUN')).toBe(true)
+  })
+
+  it('sets the distinctive floor from the share, independent of corpus size', () => {
+    // ln(1/0.05) = ln 20. A token in exactly 5% of names sits on the floor
+    // whether the corpus holds 100 names or 100000.
+    expect(buildIdf(corpus()).distinctiveFloor)
+      .toBeCloseTo(Math.log(1 / DISTINCTIVE_SHARE), 10)
+    expect(buildIdf(['A B', 'C D']).distinctiveFloor)
+      .toBeCloseTo(Math.log(1 / DISTINCTIVE_SHARE), 10)
+  })
+
+  it('counts a token once per name, not once per occurrence', () => {
+    const idf = buildIdf(['KACA KACA KACA', 'GUDANG'])
+    expect(weightOf(idf, 'KACA')).toBeCloseTo(Math.log(2 / 1), 10)
+  })
+
+  it('treats a token it never saw as maximally distinctive', () => {
+    const idf = buildIdf(corpus())
+    expect(isDistinctive(idf, 'NEVERSEEN')).toBe(true)
+  })
+
+  it('counts variants together, because tokenising canonicalises first', () => {
+    const idf = buildIdf(['ALUMINIUM', 'ALUMUNIUM', 'GUDANG'])
+    expect(weightOf(idf, 'ALUMINIUM')).toBeCloseTo(Math.log(3 / 2), 10)
+  })
+
+  it('survives an empty corpus without dividing by zero', () => {
+    const idf = buildIdf([])
+    expect(Number.isFinite(weightOf(idf, 'ANY'))).toBe(true)
   })
 })
