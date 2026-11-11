@@ -17,9 +17,10 @@ import { resolveProvince } from '@/lib/zonasi/provinces'
 import { readCustomerInput, inIndonesia } from '@/lib/zonasi/manage/customerForm'
 import { confirmMatch, registerAsCustomer } from '@/lib/zonasi/manage/confirm'
 import {
-  listCustomers, getMatch, putMatch,
+  listCustomers, getMatch, putMatch, getCustomerMerge,
   putVisitRulings, listVisitRulingHistory, listPlaces, type VisitRulingRow,
 } from '@/lib/zonasi/db/repository'
+import { mergeCustomers } from '@/lib/zonasi/match/merge'
 import { isVisitVerdict, validateVisitReason } from '@/lib/zonasi/visit/verdict'
 import {
   resolveCustomerId, validateReason, type TagChoice, type TagResult,
@@ -360,4 +361,68 @@ export async function visitHistory(placeId: string): Promise<VisitRulingRow[]> {
   await requireSession()
   if (!placeId) return []
   return listVisitRulingHistory(getDb(), placeId)
+}
+
+/**
+ * Confirms one duplicate pair from the queue and merges it.
+ *
+ * Returns the outcome rather than `void`, for the reason `setTag` does: every
+ * early return here is a case where nothing was written, and the caller must
+ * not toast success over it. This one matters more than most — the toast would
+ * be claiming a row was deleted.
+ */
+export async function confirmMerge(form: FormData): Promise<TagResult> {
+  await requireSession()
+
+  const id = Number(String(form.get('mergeId') ?? ''))
+  if (!Number.isInteger(id)) {
+    return { ok: false, error: 'Data tidak lengkap. Muat ulang halaman.' }
+  }
+
+  const db = getDb()
+  const row = getCustomerMerge(db, id)
+  if (!row) return { ok: false, error: 'Pasangan sudah tidak ada. Muat ulang halaman.' }
+  if (row.status !== 'pending') {
+    return { ok: false, error: 'Pasangan ini sudah diputuskan sebelumnya.' }
+  }
+
+  const reason = String(form.get('reason') ?? '').trim() || null
+  const result = mergeCustomers(db, {
+    winnerCode: row.winnerCode, loserCode: row.loserCode, mergeId: id, reason,
+  })
+  if (!result.ok) return { ok: false, error: result.error }
+
+  revalidatePath('/manage/customers')
+  revalidatePath('/')
+  return { ok: true }
+}
+
+/**
+ * Records that a pair is not a duplicate.
+ *
+ * The row stays in `customer_merges` as `rejected` rather than being deleted,
+ * because that is what stops the dedupe command offering it again — and, more
+ * to the point, what stops a later spelling fix that raises its score from
+ * promoting it into the auto class and merging it without asking.
+ */
+export async function rejectMerge(form: FormData): Promise<TagResult> {
+  await requireSession()
+
+  const id = Number(String(form.get('mergeId') ?? ''))
+  if (!Number.isInteger(id)) {
+    return { ok: false, error: 'Data tidak lengkap. Muat ulang halaman.' }
+  }
+
+  const db = getDb()
+  const row = getCustomerMerge(db, id)
+  if (!row) return { ok: false, error: 'Pasangan sudah tidak ada. Muat ulang halaman.' }
+  if (row.status !== 'pending') {
+    return { ok: false, error: 'Pasangan ini sudah diputuskan sebelumnya.' }
+  }
+
+  db.prepare(`UPDATE customer_merges SET status = 'rejected', decided_at = ?, reason = ? WHERE id = ?`)
+    .run(new Date().toISOString(), String(form.get('reason') ?? '').trim() || null, id)
+
+  revalidatePath('/manage/customers')
+  return { ok: true }
 }
