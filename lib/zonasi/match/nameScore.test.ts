@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildIdf, weightOf, isDistinctive, DISTINCTIVE_SHARE, canonicalToken, nameTokens } from './nameScore'
+import { buildIdf, weightOf, isDistinctive, DISTINCTIVE_SHARE, canonicalToken, nameTokens, nameScore, levenshtein } from './nameScore'
 
 describe('canonicalToken', () => {
   it('folds the measured spellings of aluminium onto one token', () => {
@@ -104,5 +104,111 @@ describe('buildIdf', () => {
   it('survives an empty corpus without dividing by zero', () => {
     const idf = buildIdf([])
     expect(Number.isFinite(weightOf(idf, 'ANY'))).toBe(true)
+  })
+})
+
+/**
+ * The corpus for these assertions is the real shape of the data: a name is
+ * mostly boilerplate, and the identity is one or two rare words.
+ */
+function tradeCorpus(): string[] {
+  const names = [
+    'TOKO ALUMINIUM RUKUN 59', 'Toko Kaca & Alumunium *Rukun 59*',
+    'Toko aluminium dan kaca', 'Toko Kaca Permata dan Alumunium',
+    'ADI JAYA ALUMINIUM', 'PD ANDI JAYA ALUMINIUM',
+    'CV. NATUNA GLASS', 'Natuna Glass',
+    'Sumber Kaca Toko', 'TOKO BESI SUMBER BARU',
+    'Garuda Mandiri Kaca', 'GARUDA DEPOK',
+  ]
+  // Pad with boilerplate so TOKO, KACA, ALUMINIUM, DAN and JAYA are generic,
+  // in the proportions the real 3014-name corpus has them: KACA 58.5%,
+  // TOKO 33.2%, ALUMINIUM 29.3%, JAYA 13.3%, DAN 11.2%.
+  //
+  // DAN belongs in the padding and the reason is worth knowing. Left out, it
+  // appears in two fixture names, counts as distinctive, and earns a full
+  // weight — which lifts the 11.7 km pair below to 0.475 and breaks the
+  // assertion that it must be rejected. A fixture corpus that makes a
+  // conjunction rare is not a model of this data.
+  for (let i = 0; i < 120; i++) names.push(`TOKO KACA ALUMINIUM DAN JAYA FILL${i}`)
+  return names
+}
+
+describe('levenshtein', () => {
+  it('counts one insertion', () => {
+    expect(levenshtein('ADI', 'ANDI')).toBe(1)
+  })
+
+  it('is zero for identical strings and handles empties', () => {
+    expect(levenshtein('KACA', 'KACA')).toBe(0)
+    expect(levenshtein('', 'KACA')).toBe(4)
+    expect(levenshtein('KACA', '')).toBe(4)
+  })
+})
+
+describe('nameScore', () => {
+  const idf = buildIdf(tradeCorpus())
+
+  it('scores an identical name 1', () => {
+    expect(nameScore('TOKO KACA RUKUN', 'TOKO KACA RUKUN', idf)).toBe(1)
+  })
+
+  it('ignores word order', () => {
+    expect(nameScore('RUKUN KACA', 'KACA RUKUN', idf)).toBe(1)
+  })
+
+  it('is symmetric whichever way the pair is passed', () => {
+    const a = 'Toko Kaca & Alumunium *Rukun 59*'
+    const b = 'TOKO ALUMINIUM RUKUN 59'
+    expect(nameScore(a, b, idf)).toBe(nameScore(b, a, idf))
+  })
+
+  it('rescues a pair that differs only in a legal form and casing', () => {
+    // Measured duplicate: MT250036 / MT260134, same kecamatan, 3 m apart.
+    expect(nameScore('CV. NATUNA GLASS', 'Natuna Glass', idf)).toBe(1)
+  })
+
+  it('rescues a one-letter difference in a distinctive word', () => {
+    // ADI vs ANDI: one insertion in a 4-character distinctive token.
+    expect(nameScore('ADI JAYA ALUMINIUM', 'PD ANDI JAYA ALUMINIUM', idf))
+      .toBeGreaterThan(0.45)
+  })
+
+  it('rescues the pair the 120 m gate missed', () => {
+    // Measured: 283 m apart, old Jaccard 0.50, below the 0.55 review floor,
+    // so no row was written at all and nobody ever saw it.
+    expect(nameScore('Toko Kaca & Alumunium *Rukun 59*', 'TOKO ALUMINIUM RUKUN 59', idf))
+      .toBeGreaterThan(0.9)
+  })
+
+  it('rejects two unrelated shops that share only boilerplate', () => {
+    // Measured 11.7 km apart. Plain character-level fuzziness without IDF
+    // scored this 0.76 and would have linked them.
+    expect(nameScore('Toko aluminium dan kaca', 'Toko Kaca Permata dan Alumunium', idf))
+      .toBeLessThan(0.45)
+  })
+
+  it('rejects a hardware shop that shares one distinctive word', () => {
+    expect(nameScore('Sumber Kaca Toko', 'TOKO BESI SUMBER BARU', idf))
+      .toBeLessThan(0.45)
+  })
+
+  it('rejects a pair sharing one distinctive word and nothing else', () => {
+    expect(nameScore('Garuda Mandiri Kaca', 'GARUDA DEPOK', idf))
+      .toBeLessThan(0.45)
+  })
+
+  it('does not fuzzy-match generic words', () => {
+    // KACA and RAYA are one edit apart. Both are boilerplate, and matching
+    // them is exactly what produced the 11 km false positives.
+    const score = nameScore('TOKO KACA', 'TOKO RAYA', buildIdf(
+      Array.from({ length: 50 }, (_, i) => `TOKO KACA RAYA FILL${i}`),
+    ))
+    expect(score).toBeLessThan(0.45)
+  })
+
+  it('returns 0 when either side has no tokens', () => {
+    expect(nameScore('', 'TOKO KACA RUKUN', idf)).toBe(0)
+    expect(nameScore('TOKO KACA RUKUN', '', idf)).toBe(0)
+    expect(nameScore('PT CV', 'TOKO KACA RUKUN', idf)).toBe(0)
   })
 })

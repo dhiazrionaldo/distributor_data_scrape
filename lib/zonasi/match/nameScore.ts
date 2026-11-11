@@ -94,3 +94,99 @@ export function weightOf(idf: Idf, token: string): number {
 export function isDistinctive(idf: Idf, token: string): boolean {
   return weightOf(idf, token) >= idf.distinctiveFloor
 }
+
+/** A fuzzy token pair must be at least this similar. */
+export const FUZZY_MIN_SIMILARITY = 0.8
+/**
+ * A single edit is forgiven from this length up.
+ *
+ * `ADI` against `ANDI` is one insertion, which is 0.75 similarity and would
+ * fail the ratio test — a short word is punished out of proportion by a ratio.
+ * Four characters is where one edit stops being most of the word. Below it,
+ * only the ratio applies, so `MAS` and `MAJU` stay apart.
+ */
+export const FUZZY_MIN_LENGTH = 4
+
+/** Classic dynamic-programming edit distance, two rows at a time. */
+export function levenshtein(a: string, b: string): number {
+  if (a === b) return 0
+  if (a.length === 0) return b.length
+  if (b.length === 0) return a.length
+
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= a.length; i++) {
+    const curr = [i]
+    for (let j = 1; j <= b.length; j++) {
+      curr[j] = Math.min(
+        prev[j] + 1,
+        curr[j - 1] + 1,
+        prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      )
+    }
+    prev = curr
+  }
+  return prev[b.length]
+}
+
+/**
+ * How much credit one token pair earns, 0 to 1.
+ *
+ * Fuzziness is confined to distinctive tokens on both sides. This is the rule
+ * the whole module turns on: KACA and RAYA are one edit apart, and a matcher
+ * that treats them as the same word scores two unrelated shops 11 km apart at
+ * 0.76 on shared boilerplate. Measured, not hypothetical.
+ */
+function tokenCredit(idf: Idf, a: string, b: string): number {
+  if (a === b) return 1
+  if (!isDistinctive(idf, a) || !isDistinctive(idf, b)) return 0
+
+  const distance = levenshtein(a, b)
+  const longest = Math.max(a.length, b.length)
+  const similarity = 1 - distance / longest
+
+  if (distance === 1 && longest >= FUZZY_MIN_LENGTH) return similarity
+  return similarity >= FUZZY_MIN_SIMILARITY ? similarity : 0
+}
+
+/**
+ * Weighted, fuzzy, order-independent name similarity in 0..1.
+ *
+ * Each token takes its best unclaimed partner on the other side and earns
+ * credit worth the *lesser* of the two weights — pairing a rare word with a
+ * common one is only as strong as the common one. The result is normalised by
+ * the weighted union, so an identical pair scores exactly 1.
+ *
+ * The shorter token list drives the alignment regardless of argument order,
+ * which is what makes the function exactly symmetric; a greedy walk from the
+ * longer side can otherwise reach a different pairing.
+ */
+export function nameScore(a: string, b: string, idf: Idf): number {
+  const ta = nameTokens(a)
+  const tb = nameTokens(b)
+  if (ta.length === 0 || tb.length === 0) return 0
+
+  const [shorter, longer] = ta.length <= tb.length ? [ta, tb] : [tb, ta]
+
+  const claimed = new Set<number>()
+  let shared = 0
+  for (const token of shorter) {
+    let bestIndex = -1
+    let bestCredit = 0
+    for (let i = 0; i < longer.length; i++) {
+      if (claimed.has(i)) continue
+      const credit = tokenCredit(idf, token, longer[i])
+      if (credit > bestCredit) {
+        bestCredit = credit
+        bestIndex = i
+      }
+    }
+    if (bestIndex === -1) continue
+    claimed.add(bestIndex)
+    shared += bestCredit * Math.min(weightOf(idf, token), weightOf(idf, longer[bestIndex]))
+  }
+
+  const weight = (tokens: string[]) =>
+    tokens.reduce((sum, t) => sum + weightOf(idf, t), 0)
+  const union = weight(ta) + weight(tb) - shared
+  return union <= 0 ? 0 : shared / union
+}
