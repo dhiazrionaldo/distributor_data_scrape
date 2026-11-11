@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildIdf, weightOf, isDistinctive, DISTINCTIVE_SHARE, canonicalToken, nameTokens, nameScore, levenshtein } from './nameScore'
+import { buildIdf, weightOf, isDistinctive, DISTINCTIVE_SHARE, canonicalToken, nameTokens, nameScore, levenshtein, addressScore, addressTokens } from './nameScore'
 
 describe('canonicalToken', () => {
   it('folds the measured spellings of aluminium onto one token', () => {
@@ -221,5 +221,67 @@ describe('nameScore', () => {
     expect(nameScore('', 'TOKO KACA RUKUN', idf)).toBe(0)
     expect(nameScore('TOKO KACA RUKUN', '', idf)).toBe(0)
     expect(nameScore('PT CV', 'TOKO KACA RUKUN', idf)).toBe(0)
+  })
+})
+
+describe('addressTokens', () => {
+  it('drops street boilerplate and house numbers', () => {
+    expect(addressTokens('JL. JOGLO RAYA NO.22 RT.8 RW.4')).toEqual(['JOGLO'])
+  })
+
+  it('keeps a postal code, which is four digits or more', () => {
+    expect(addressTokens('Banten 15146')).toEqual(['BANTEN', '15146'])
+  })
+
+  it('de-duplicates repeated tokens', () => {
+    expect(addressTokens('JAKARTA JAKARTA BARAT')).toEqual(['JAKARTA', 'BARAT'])
+  })
+
+  it('returns nothing for empty, null and undefined', () => {
+    expect(addressTokens('')).toEqual([])
+    expect(addressTokens(null)).toEqual([])
+    expect(addressTokens(undefined)).toEqual([])
+  })
+})
+
+describe('addressScore', () => {
+  it('scores a short address fully contained in a verbose one as 1', () => {
+    // The decisive measured case, MATAHARI ANUGERAH SEJATI 1100272/1102700:
+    // the ERP row is a complete subset of the visit row. Jaccard gives 0.33
+    // and would have sent a certain duplicate to the confirm queue; this is
+    // the whole reason the measure is containment.
+    const erp = 'JALAN RAYA PONOROGO KM 6 KERTOSARI'
+    const visit = 'JL RAYA PONOROGO KM 6 RT.003 RW.001 KEL.KERTOSARI KEC.GEGER MADIUN, JAWA TIMUR'
+    expect(addressScore(erp, visit)).toBe(1)
+  })
+
+  it('is symmetric', () => {
+    const a = 'JALAN RAYA PONOROGO KM 6 KERTOSARI'
+    const b = 'JL RAYA PONOROGO KM 6 KEL.KERTOSARI KEC.GEGER MADIUN'
+    expect(addressScore(a, b)).toBe(addressScore(b, a))
+  })
+
+  it('scores two addresses on different streets 0', () => {
+    // GARUDA KACA BINTARO MT250164/MT260086 — 184 m apart, identical names,
+    // and the only evidence that they may be two different shops.
+    expect(addressScore('JL. JOMBANG RAYA NO. 55', 'Jl. Arya Kemuning No.7, RT.003/RW.003, Periuk'))
+      .toBe(0)
+  })
+
+  it('scores the measured boundary pair at exactly 0.5', () => {
+    // BINTANG MAS MT250062/MT250354. [JATINEGARA TIMUR] against
+    // [JAN JATI NEGARA TIMUR] shares only TIMUR, one of two tokens on the
+    // shorter side. Pinned so that adding TIMUR to the stop words — which
+    // would drop this pair out of the auto class — is a visible decision.
+    expect(addressScore('JL. JATINEGARA TIMUR NO. 29 RT.8 RW.4', 'Jan jati negara timur'))
+      .toBe(0.5)
+  })
+
+  it('answers null, not 0, when either side has no address', () => {
+    // "I do not know" and "not similar" lead to different classifications.
+    expect(addressScore(null, 'JL. JOGLO RAYA NO.22')).toBeNull()
+    expect(addressScore('JL. JOGLO RAYA NO.22', '')).toBeNull()
+    expect(addressScore(null, null)).toBeNull()
+    expect(addressScore('JL. NO. 22', 'RT.8 RW.4')).toBeNull()
   })
 })

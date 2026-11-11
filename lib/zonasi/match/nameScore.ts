@@ -195,3 +195,64 @@ export function nameScore(a: string, b: string, idf: Idf): number {
   const union = weight(ta) + weight(tb) - shared
   return union <= 0 ? 0 : shared / union
 }
+
+/**
+ * Words that appear in every Indonesian address and identify nothing.
+ *
+ * `RAYA` is here deliberately: it is a street-class word ("Jl. Raya X"), not
+ * part of the name of a place.
+ */
+export const ADDRESS_STOP_WORDS: ReadonlySet<string> = new Set([
+  'JL', 'JALAN', 'NO', 'NOMOR', 'RT', 'RW', 'KEL', 'KELURAHAN',
+  'KEC', 'KECAMATAN', 'KAB', 'KABUPATEN', 'KOTA', 'DESA', 'BLOK',
+  'RAYA', 'GG', 'GANG', 'KM', 'INDONESIA',
+])
+
+/**
+ * Distinct, meaningful tokens of an address.
+ *
+ * Numbers of three digits or fewer go: they are house and RT/RW numbers,
+ * which repeat across unrelated addresses. Four digits and up stay, because
+ * that is a postal code and it is real evidence.
+ */
+export function addressTokens(raw: string | null | undefined): string[] {
+  if (!raw) return []
+  return [...new Set(
+    String(raw)
+      .toUpperCase()
+      .replace(/[^A-Z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean)
+      .filter((t) => !ADDRESS_STOP_WORDS.has(t))
+      .filter((t) => !/^\d{1,3}$/.test(t)),
+  )]
+}
+
+/**
+ * Containment — `shared / min(|A|, |B|)` — not Jaccard, and the data is
+ * emphatic about why.
+ *
+ * One side is an ERP address field, the other a full Google-style address, and
+ * the short one is almost always a subset of the long one. The two
+ * `MATAHARI ANUGERAH SEJATI` rows tokenise to `[PONOROGO KERTOSARI]` and
+ * `[PONOROGO KERTOSARI GEGER MADIUN JAWA TIMUR]`: every token the first has,
+ * the second has. That is the strongest agreement two addresses can reach, and
+ * Jaccard scores it 0.33 purely because one row is more verbose.
+ *
+ * `null` means neither address had a usable token, which is a different fact
+ * from "these addresses disagree" and leads to a different decision.
+ */
+export function addressScore(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): number | null {
+  const ta = addressTokens(a)
+  const tb = addressTokens(b)
+  if (ta.length === 0 || tb.length === 0) return null
+
+  const other = new Set(tb)
+  let shared = 0
+  for (const t of ta) if (other.has(t)) shared++
+
+  return shared / Math.min(ta.length, tb.length)
+}
