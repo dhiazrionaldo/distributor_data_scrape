@@ -1,9 +1,12 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { GitMerge } from 'lucide-react'
 import { toast } from 'sonner'
 import { confirmMerge, rejectMerge } from '@/app/manage/actions'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from './TableParts'
 
 export interface MergeQueueSide {
   code: string
@@ -35,6 +38,9 @@ export function MergeQueue({ items }: { items: MergeQueueItem[] }) {
   // Pairs decided in this session. The server action revalidates, but hiding
   // the row at once keeps the list steady while the refreshed page streams in.
   const [done, setDone] = useState<Set<number>>(new Set())
+  // The pair whose merge awaits confirmation. Only merging asks: rejecting
+  // records a decision and deletes nothing.
+  const [confirm, setConfirm] = useState<MergeQueueItem | null>(null)
 
   const open = items.filter((i) => !done.has(i.id))
   if (open.length === 0) return null
@@ -50,6 +56,7 @@ export function MergeQueue({ items }: { items: MergeQueueItem[] }) {
           return
         }
         setDone((prev) => new Set(prev).add(id))
+        setConfirm(null)
         toast.success(kind === 'merge' ? 'Customer digabungkan' : 'Ditandai bukan duplikat')
       } catch {
         toast.error('Gagal menyimpan')
@@ -80,7 +87,11 @@ export function MergeQueue({ items }: { items: MergeQueueItem[] }) {
                 { side: item.loser, label: 'Akan dihapus' },
               ].map(({ side, label }) => (
                 <div key={side.code} className="min-w-0">
-                  <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+                  <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                    {side === item.loser ? (
+                      <Badge variant="destructive">{label}</Badge>
+                    ) : label}
+                  </p>
                   <p className="mt-0.5 text-sm font-medium">{side.name.trim()}</p>
                   <p className="font-mono text-xs text-muted-foreground">{side.code}</p>
                   <p className="mt-1 text-xs">{side.address || '— tanpa alamat —'}</p>
@@ -107,7 +118,10 @@ export function MergeQueue({ items }: { items: MergeQueueItem[] }) {
                 >
                   Bukan duplikat
                 </Button>
-                <Button size="sm" disabled={busy} onClick={() => act(item.id, 'merge')}>
+                <Button
+                  size="sm" variant="destructive" disabled={busy}
+                  onClick={() => setConfirm(item)}
+                >
                   Gabungkan
                 </Button>
               </div>
@@ -115,6 +129,24 @@ export function MergeQueue({ items }: { items: MergeQueueItem[] }) {
           </li>
         ))}
       </ul>
+
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(o) => { if (!o && !busy) setConfirm(null) }}
+        icon={GitMerge}
+        pending={busy}
+        onConfirm={() => { if (confirm) act(confirm.id, 'merge') }}
+        title="Gabungkan Customer?"
+        confirmLabel="Gabungkan"
+        description={confirm && (
+          <>
+            {confirm.loser.name.trim()} ({confirm.loser.code}) akan dihapus dan
+            digabungkan ke {confirm.winner.code}. Baris beserta datanya (alamat,
+            telepon, kode pos, koordinat) hilang dari daftar Customer; hanya
+            riwayat dan perubahannya yang dipindahkan ke {confirm.winner.code}.
+          </>
+        )}
+      />
     </section>
   )
 }
