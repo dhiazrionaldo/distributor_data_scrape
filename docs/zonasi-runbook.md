@@ -206,6 +206,67 @@ on province. High scores link automatically; borderline scores land in the
 A decision is permanent: the scraper writes only the `places` table, never
 `matches`, so your review survives every future re-scrape.
 
+### Dedupe customers
+
+The ERP import can record one shop twice under two customer codes.
+`npm run dedupe:customers` finds those rows and collapses each pair into one.
+
+**It reports by default and writes only with `--apply`.** This is deliberately
+the opposite of `npm run import:visits`, which writes by default: for an
+operation that deletes rows, the safe default is to do nothing. Run it bare
+first, read the CSV, then add `--apply`.
+
+```bash
+npm run dedupe:customers                  # report only
+npm run dedupe:customers -- --apply       # merge the auto class, queue the rest
+npm run dedupe:customers -- --db <path>   # operate on another database
+```
+
+Every run, applied or not, writes `data/dedupe-<ISO timestamp>.csv` listing
+every candidate pair with its name score, address score, distance, and both
+addresses.
+
+**What merges without asking.** A pair is merged automatically only when all
+three hold: the names are identical after normalisation (case, punctuation,
+`PT`/`CV`, and the `ALUMINIUM`/`ALUMUNIUM` spelling variants are ignored), the
+kecamatan is the same, **and** the addresses corroborate — address containment
+of at least 0.5, or, when neither row has a usable address, coordinates within
+50 m. Distance alone is never enough when an address exists and disagrees.
+Customers with no kecamatan are skipped and reported as such. On the real
+database (740 customers) this gave 11 automatic merges, 21 pairs for the
+queue, and 85 customers skipped for lacking a kecamatan.
+
+**Tripwire.** If the auto class would exceed 5% of the customers table, the
+command refuses to run and names `--ignore-tripwire`. It guards against a
+scorer bug that makes every name resemble every other, and is checked before
+anything is written. Read the CSV before overriding it.
+
+**What a merge destroys.** It is a hard merge: the losing row is deleted. Its
+`matches` links move to the winner, and an unopposed manual edit moves too, but
+**field data is not merged**. The loser's address, phone, postal code and
+coordinates leave the `customers` table and survive only as JSON in
+`customer_merges.loser_row`. That column is the only way back from a wrong
+merge, so back up the database before `--apply`.
+
+The winner is chosen in this order: more filled fields, then a row that
+already carries a place match, then an `exact` geocode, then the
+lexicographically lowest code. The last rule exists so two runs cannot
+disagree.
+
+**The queue.** Everything else waits on `/manage/customers`. Each pair is
+shown with both addresses in full and the row to be deleted marked in red.
+**Gabungkan** asks for confirmation, then merges. **Bukan duplikat** records a
+rejection.
+
+A rejection is permanent as far as the command is concerned: it drops every
+pair already recorded, whatever its status, so a rejected pair is never
+re-offered and a later spelling improvement cannot promote it into the auto
+class.
+
+**Trying it on a copy.** The database runs in WAL mode. Copy `zonasi.db`,
+`zonasi.db-wal` and `zonasi.db-shm` together; the main file alone is only as
+current as the last checkpoint.
+
 ## When the key is rejected
 
 Enabling billing is not enough — each API must be switched on individually for
