@@ -156,16 +156,21 @@ function tokenCredit(idf: Idf, a: string, b: string): number {
  * common one is only as strong as the common one. The result is normalised by
  * the weighted union, so an identical pair scores exactly 1.
  *
- * The shorter token list drives the alignment regardless of argument order,
- * which is what makes the function exactly symmetric; a greedy walk from the
- * longer side can otherwise reach a different pairing.
+ * The side with fewer tokens drives the alignment. On a tie the driver is the
+ * side whose tokens sort first when joined, so the choice depends on the
+ * content and never on argument position. Swapping the arguments therefore
+ * cannot change the greedy pairing or the order `shared` is summed in, which
+ * is what makes the result exactly symmetric.
  */
 export function nameScore(a: string, b: string, idf: Idf): number {
   const ta = nameTokens(a)
   const tb = nameTokens(b)
   if (ta.length === 0 || tb.length === 0) return 0
 
-  const [shorter, longer] = ta.length <= tb.length ? [ta, tb] : [tb, ta]
+  const [shorter, longer] =
+    ta.length < tb.length ? [ta, tb]
+    : tb.length < ta.length ? [tb, ta]
+    : ta.join(' ') <= tb.join(' ') ? [ta, tb] : [tb, ta]
 
   const claimed = new Set<number>()
   let shared = 0

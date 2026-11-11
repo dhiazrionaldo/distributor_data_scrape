@@ -162,6 +162,17 @@ describe('nameScore', () => {
     expect(nameScore(a, b, idf)).toBe(nameScore(b, a, idf))
   })
 
+  it('is symmetric when both sides have the same number of tokens', () => {
+    // The tie case. Both names have two tokens, so the old code drove the
+    // alignment from whichever name came first. ADAD is one edit from both
+    // ADAC and ADACD. Driven from the second name it takes ADACD (0.8); driven
+    // from the first, ADAC claims ADAD (0.75) and ADACD goes unmatched. All
+    // four tokens are unseen in the corpus, so all are distinctive.
+    const a = 'ADAC ADACD'
+    const b = 'ABABB ADAD'
+    expect(nameScore(a, b, idf)).toBe(nameScore(b, a, idf))
+  })
+
   it('rescues a pair that differs only in a legal form and casing', () => {
     // Measured duplicate: MT250036 / MT260134, same kecamatan, 3 m apart.
     expect(nameScore('CV. NATUNA GLASS', 'Natuna Glass', idf)).toBe(1)
