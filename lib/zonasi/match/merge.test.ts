@@ -1,0 +1,124 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { DatabaseSync } from 'node:sqlite'
+import { migrate, listCustomerMerges, insertPendingMerge } from '@/lib/zonasi/db/repository'
+import { mergeCustomers } from './merge'
+
+let db: DatabaseSync
+
+function addCustomer(code: string, name: string, over: Record<string, unknown> = {}) {
+  db.prepare(`
+    INSERT INTO customers (code, name, name_norm, city, province_code, phone, geocode_status)
+    VALUES (?,?,?,?,?,?,?)
+  `).run(code, name, name.toUpperCase(), 'JAKARTA', 'dki-jakarta',
+         (over.phone as string) ?? null, 'exact')
+  return Number((db.prepare('SELECT id FROM customers WHERE code = ?').get(code) as { id: number }).id)
+}
+
+function addPlace(placeId: string) {
+  db.prepare(`
+    INSERT INTO places (place_id, name, name_norm, province_code, lat, lng, first_seen_at, last_seen_at)
+    VALUES (?,?,?,?,?,?,?,?)
+  `).run(placeId, 'P', 'P', 'dki-jakarta', -6.2, 106.8, 'now', 'now')
+}
+
+beforeEach(() => {
+  db = new DatabaseSync(':memory:')
+  migrate(db)
+  // openDb enforces foreign keys in production; the raw constructor does not.
+  // The matches repoint is what keeps the delete from violating
+  // matches.customer_id, so the test must run under the same constraints.
+  db.exec('PRAGMA foreign_keys = ON')
+})
+
+describe('mergeCustomers', () => {
+  it('deletes the loser and keeps the winner', () => {
+    addCustomer('MT250055', 'TOKO KACA SINAR RIAN')
+    addCustomer('MT250287', 'TOKO KACA SINAR RIAN')
+
+    expect(mergeCustomers(db, { winnerCode: 'MT250055', loserCode: 'MT250287' }))
+      .toEqual({ ok: true })
+
+    const codes = db.prepare('SELECT code FROM customers').all()
+      .map((r) => String((r as Record<string, unknown>).code))
+    expect(codes).toEqual(['MT250055'])
+  })
+
+  it('repoints a place match from the loser to the winner', () => {
+    const winner = addCustomer('MT250098', 'SINAR CIRACAS')
+    const loser = addCustomer('MT250254', 'SINAR CIRACAS')
+    addPlace('place-1')
+    db.prepare('INSERT INTO matches (place_id, customer_id, score, status) VALUES (?,?,?,?)')
+      .run('place-1', loser, 1, 'confirmed')
+
+    mergeCustomers(db, { winnerCode: 'MT250098', loserCode: 'MT250254' })
+
+    const row = db.prepare('SELECT customer_id, status FROM matches WHERE place_id = ?')
+      .get('place-1') as Record<string, unknown>
+    expect(Number(row.customer_id)).toBe(winner)
+    expect(String(row.status)).toBe('confirmed')
+  })
+
+  it('moves the loser overlay edit to the winner', () => {
+    addCustomer('A1', 'SHOP')
+    addCustomer('A2', 'SHOP')
+    db.prepare('INSERT INTO customer_edits (customer_code, patch, deleted, updated_at) VALUES (?,?,?,?)')
+      .run('A2', '{"phone":"021"}', 0, 'now')
+
+    mergeCustomers(db, { winnerCode: 'A1', loserCode: 'A2' })
+
+    const codes = db.prepare('SELECT customer_code FROM customer_edits').all()
+      .map((r) => String((r as Record<string, unknown>).customer_code))
+    expect(codes).toEqual(['A1'])
+  })
+
+  it('keeps the winner overlay edit when both rows have one', () => {
+    addCustomer('B1', 'SHOP')
+    addCustomer('B2', 'SHOP')
+    const stmt = db.prepare('INSERT INTO customer_edits (customer_code, patch, deleted, updated_at) VALUES (?,?,?,?)')
+    stmt.run('B1', '{"phone":"WINNER"}', 0, 'now')
+    stmt.run('B2', '{"phone":"LOSER"}', 0, 'now')
+
+    mergeCustomers(db, { winnerCode: 'B1', loserCode: 'B2' })
+
+    const rows = db.prepare('SELECT customer_code, patch FROM customer_edits').all() as Record<string, unknown>[]
+    expect(rows).toHaveLength(1)
+    expect(String(rows[0].patch)).toContain('WINNER')
+  })
+
+  it('records the deleted row as JSON against the queue entry', () => {
+    addCustomer('C1', 'SHOP')
+    addCustomer('C2', 'SHOP', { phone: '0211234' })
+    insertPendingMerge(db, {
+      winnerCode: 'C1', loserCode: 'C2', nameScore: 1, addressScore: 1, metres: 0,
+    })
+    const id = listCustomerMerges(db, 'pending')[0].id
+
+    mergeCustomers(db, { winnerCode: 'C1', loserCode: 'C2', mergeId: id, reason: 'same shop' })
+
+    const row = listCustomerMerges(db, 'merged')[0]
+    expect(row.status).toBe('merged')
+    expect(row.reason).toBe('same shop')
+    expect(row.decidedAt).not.toBeNull()
+    expect(JSON.parse(row.loserRow!)).toMatchObject({ code: 'C2', phone: '0211234' })
+  })
+
+  it('refuses a loser that does not exist and changes nothing', () => {
+    addCustomer('D1', 'SHOP')
+
+    const result = mergeCustomers(db, { winnerCode: 'D1', loserCode: 'GONE' })
+
+    expect(result.ok).toBe(false)
+    expect(db.prepare('SELECT COUNT(*) n FROM customers').get())
+      .toMatchObject({ n: 1 })
+    // A missing ROLLBACK leaves the write lock held; the row count alone
+    // cannot show that, because nothing was written before the refusal.
+    expect(db.isTransaction).toBe(false)
+  })
+
+  it('refuses to merge a row into itself', () => {
+    addCustomer('E1', 'SHOP')
+    expect(mergeCustomers(db, { winnerCode: 'E1', loserCode: 'E1' }).ok).toBe(false)
+    expect(db.prepare('SELECT COUNT(*) n FROM customers').get()).toMatchObject({ n: 1 })
+    expect(db.isTransaction).toBe(false)
+  })
+})
