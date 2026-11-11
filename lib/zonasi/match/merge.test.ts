@@ -21,6 +21,15 @@ function addPlace(placeId: string) {
   `).run(placeId, 'P', 'P', 'dki-jakarta', -6.2, 106.8, 'now', 'now')
 }
 
+// Every merge is logged, so every merge needs a queue row. Both real callers
+// create one first; the tests do the same.
+function queue(winnerCode: string, loserCode: string): number {
+  insertPendingMerge(db, { winnerCode, loserCode, nameScore: 1, addressScore: 1, metres: 0 })
+  const row = listCustomerMerges(db, 'pending')
+    .find((r) => r.winnerCode === winnerCode && r.loserCode === loserCode)!
+  return row.id
+}
+
 beforeEach(() => {
   db = new DatabaseSync(':memory:')
   migrate(db)
@@ -35,7 +44,7 @@ describe('mergeCustomers', () => {
     addCustomer('MT250055', 'TOKO KACA SINAR RIAN')
     addCustomer('MT250287', 'TOKO KACA SINAR RIAN')
 
-    expect(mergeCustomers(db, { winnerCode: 'MT250055', loserCode: 'MT250287' }))
+    expect(mergeCustomers(db, { winnerCode: 'MT250055', loserCode: 'MT250287', mergeId: queue('MT250055', 'MT250287') }))
       .toEqual({ ok: true })
 
     const codes = db.prepare('SELECT code FROM customers').all()
@@ -50,7 +59,7 @@ describe('mergeCustomers', () => {
     db.prepare('INSERT INTO matches (place_id, customer_id, score, status) VALUES (?,?,?,?)')
       .run('place-1', loser, 1, 'confirmed')
 
-    mergeCustomers(db, { winnerCode: 'MT250098', loserCode: 'MT250254' })
+    mergeCustomers(db, { winnerCode: 'MT250098', loserCode: 'MT250254', mergeId: queue('MT250098', 'MT250254') })
 
     const row = db.prepare('SELECT customer_id, status FROM matches WHERE place_id = ?')
       .get('place-1') as Record<string, unknown>
@@ -64,7 +73,7 @@ describe('mergeCustomers', () => {
     db.prepare('INSERT INTO customer_edits (customer_code, patch, deleted, updated_at) VALUES (?,?,?,?)')
       .run('A2', '{"phone":"021"}', 0, 'now')
 
-    mergeCustomers(db, { winnerCode: 'A1', loserCode: 'A2' })
+    mergeCustomers(db, { winnerCode: 'A1', loserCode: 'A2', mergeId: queue('A1', 'A2') })
 
     const codes = db.prepare('SELECT customer_code FROM customer_edits').all()
       .map((r) => String((r as Record<string, unknown>).customer_code))
@@ -78,7 +87,7 @@ describe('mergeCustomers', () => {
     stmt.run('B1', '{"phone":"WINNER"}', 0, 'now')
     stmt.run('B2', '{"phone":"LOSER"}', 0, 'now')
 
-    mergeCustomers(db, { winnerCode: 'B1', loserCode: 'B2' })
+    mergeCustomers(db, { winnerCode: 'B1', loserCode: 'B2', mergeId: queue('B1', 'B2') })
 
     const rows = db.prepare('SELECT customer_code, patch FROM customer_edits').all() as Record<string, unknown>[]
     expect(rows).toHaveLength(1)
@@ -105,7 +114,7 @@ describe('mergeCustomers', () => {
   it('refuses a loser that does not exist and changes nothing', () => {
     addCustomer('D1', 'SHOP')
 
-    const result = mergeCustomers(db, { winnerCode: 'D1', loserCode: 'GONE' })
+    const result = mergeCustomers(db, { winnerCode: 'D1', loserCode: 'GONE', mergeId: queue('D1', 'GONE') })
 
     expect(result.ok).toBe(false)
     expect(db.prepare('SELECT COUNT(*) n FROM customers').get())
@@ -117,8 +126,37 @@ describe('mergeCustomers', () => {
 
   it('refuses to merge a row into itself', () => {
     addCustomer('E1', 'SHOP')
-    expect(mergeCustomers(db, { winnerCode: 'E1', loserCode: 'E1' }).ok).toBe(false)
+    expect(mergeCustomers(db, { winnerCode: 'E1', loserCode: 'E1', mergeId: queue('E1', 'X') }).ok).toBe(false)
     expect(db.prepare('SELECT COUNT(*) n FROM customers').get()).toMatchObject({ n: 1 })
+    expect(db.isTransaction).toBe(false)
+  })
+
+  it('refuses a mergeId that names a different pair and changes nothing', () => {
+    addCustomer('F1', 'SHOP')
+    addCustomer('F2', 'SHOP')
+    addCustomer('F3', 'OTHER')
+    addCustomer('F4', 'OTHER')
+    const otherPair = queue('F3', 'F4')
+
+    const result = mergeCustomers(db, { winnerCode: 'F1', loserCode: 'F2', mergeId: otherPair })
+
+    expect(result.ok).toBe(false)
+    expect(db.prepare('SELECT COUNT(*) n FROM customers').get()).toMatchObject({ n: 4 })
+    expect(db.prepare('SELECT status, loser_row FROM customer_merges WHERE id = ?').get(otherPair))
+      .toMatchObject({ status: 'pending', loser_row: null })
+    expect(db.isTransaction).toBe(false)
+  })
+
+  it('refuses a mergeId that matches no queue row and changes nothing', () => {
+    addCustomer('G1', 'SHOP')
+    addCustomer('G2', 'SHOP')
+
+    const result = mergeCustomers(db, { winnerCode: 'G1', loserCode: 'G2', mergeId: 9999 })
+
+    expect(result.ok).toBe(false)
+    expect(db.prepare('SELECT COUNT(*) n FROM customers').get()).toMatchObject({ n: 2 })
+    expect(db.prepare('SELECT COUNT(*) n FROM customer_merges WHERE loser_row IS NOT NULL').get())
+      .toMatchObject({ n: 0 })
     expect(db.isTransaction).toBe(false)
   })
 })

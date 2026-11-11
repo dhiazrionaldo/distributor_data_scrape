@@ -3,14 +3,14 @@
  *
  * The losing row is deleted, which cannot be undone — so its full contents go
  * into `customer_merges.loser_row` as JSON first. That column is the only way
- * back from a wrong merge, and it is why the merge takes a `mergeId`.
+ * back from a wrong merge, and it is why the merge requires a `mergeId`.
  */
 import type { DatabaseSync } from 'node:sqlite'
 
 export function mergeCustomers(db: DatabaseSync, args: {
   winnerCode: string
   loserCode: string
-  mergeId?: number
+  mergeId: number
   reason?: string | null
 }): { ok: true } | { ok: false; error: string } {
   const { winnerCode, loserCode, mergeId, reason = null } = args
@@ -47,12 +47,20 @@ export function mergeCustomers(db: DatabaseSync, args: {
         .run(winnerCode, loserCode)
     }
 
-    if (mergeId !== undefined) {
-      db.prepare(`
-        UPDATE customer_merges
-           SET status = 'merged', decided_at = ?, reason = ?, loser_row = ?
-         WHERE id = ?
-      `).run(new Date().toISOString(), reason, JSON.stringify(loser), mergeId)
+    // The log write is neither optional nor best-effort. `loser_row` is the
+    // only way back from the delete below, so a merge that cannot record what
+    // it destroyed must not happen at all. Matching the pair as well as the id
+    // makes `changes === 1` prove two things at once: that the queue row
+    // exists, and that it is the row describing THIS pair rather than another.
+    const logged = db.prepare(`
+      UPDATE customer_merges
+         SET status = 'merged', decided_at = ?, reason = ?, loser_row = ?
+       WHERE id = ? AND winner_code = ? AND loser_code = ?
+    `).run(new Date().toISOString(), reason, JSON.stringify(loser), mergeId, winnerCode, loserCode)
+
+    if (logged.changes !== 1) {
+      db.exec('ROLLBACK')
+      return { ok: false, error: 'Catatan penggabungan tidak ditemukan. Muat ulang halaman.' }
     }
 
     db.prepare('DELETE FROM customers WHERE code = ?').run(loserCode)
