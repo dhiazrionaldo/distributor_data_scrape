@@ -211,10 +211,15 @@ A decision is permanent: the scraper writes only the `places` table, never
 The ERP import can record one shop twice under two customer codes.
 `npm run dedupe:customers` finds those rows and collapses each pair into one.
 
-**It reports by default and writes only with `--apply`.** This is deliberately
-the opposite of `npm run import:visits`, which writes by default: for an
-operation that deletes rows, the safe default is to do nothing. Run it bare
-first, read the CSV, then add `--apply`.
+**It reports by default, and `--apply` is what changes customer rows.** This
+is deliberately the opposite of `npm run import:visits`, which writes by
+default: for an operation that deletes rows, the safe default is to do
+nothing to them. Run it bare first, read the CSV, then add `--apply`.
+
+A report run is not entirely read-only, though. It still runs the schema
+migration, which creates any missing tables in whichever database it opens,
+and it still writes the CSV. `--db` does not redirect the CSV: it always
+lands in `./data/` relative to the working directory.
 
 ```bash
 npm run dedupe:customers                  # report only
@@ -227,19 +232,24 @@ every candidate pair with its name score, address score, distance, and both
 addresses.
 
 **What merges without asking.** A pair is merged automatically only when all
-three hold: the names are identical after normalisation (case, punctuation,
-`PT`/`CV`, and the `ALUMINIUM`/`ALUMUNIUM` spelling variants are ignored), the
-kecamatan is the same, **and** the addresses corroborate — address containment
-of at least 0.5, or, when neither row has a usable address, coordinates within
-50 m. Distance alone is never enough when an address exists and disagrees.
+three hold: the names are the same words in any order (so `KACA JAYA` and
+`JAYA KACA` count as the same name), ignoring case, punctuation, legal-form
+words (`PT`, `CV`, `UD`, `PD`, `FA`, `TBK`, `PERSERO`) and the known spellings
+of ALUMINIUM (`ALUMUNIUM`, `ALMUNIUM`, `ALMANIUM`, `ALUMINUM`); the kecamatan
+is the same; **and** the addresses corroborate — address containment of at
+least 0.5, or, when **either** row has no usable address, coordinates within
+50 m. A blank address on one side therefore does not protect a pair: it is
+merged on distance alone. Distance is never enough when both addresses exist
+and disagree.
 Customers with no kecamatan are skipped and reported as such. On the real
 database (740 customers) this gave 11 automatic merges, 21 pairs for the
 queue, and 85 customers skipped for lacking a kecamatan.
 
 **Tripwire.** If the auto class would exceed 5% of the customers table, the
 command refuses to run and names `--ignore-tripwire`. It guards against a
-scorer bug that makes every name resemble every other, and is checked before
-anything is written. Read the CSV before overriding it.
+scorer bug that makes every name resemble every other. It protects customer
+rows and applies only under `--apply`; the CSV has already been written by the
+time it fires, which is what to read before overriding it.
 
 **What a merge destroys.** It is a hard merge: the losing row is deleted. Its
 `matches` links move to the winner, and an unopposed manual edit moves too, but
