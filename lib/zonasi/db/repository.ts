@@ -538,3 +538,79 @@ export function staleProvinces(db: DatabaseSync, staleAfterDays: number): Provin
   )
   return allProvinces().map((p) => p.code).filter((c) => !fresh.has(c))
 }
+
+export interface CustomerMergeRow {
+  id: number
+  winnerCode: string
+  loserCode: string
+  status: 'pending' | 'merged' | 'rejected'
+  nameScore: number
+  addressScore: number | null
+  metres: number | null
+  reason: string | null
+  decidedAt: string | null
+  loserRow: string | null
+}
+
+function toCustomerMergeRow(r: Record<string, unknown>): CustomerMergeRow {
+  return {
+    id: Number(r.id),
+    winnerCode: String(r.winner_code),
+    loserCode: String(r.loser_code),
+    status: String(r.status) as CustomerMergeRow['status'],
+    nameScore: Number(r.name_score),
+    addressScore: r.address_score === null ? null : Number(r.address_score),
+    metres: r.metres === null ? null : Number(r.metres),
+    reason: r.reason === null ? null : String(r.reason),
+    decidedAt: r.decided_at === null ? null : String(r.decided_at),
+    loserRow: r.loser_row === null ? null : String(r.loser_row),
+  }
+}
+
+/** Order-independent identity of a pair, so a decision holds whichever way it is offered. */
+export function mergePairKey(a: string, b: string): string {
+  return a <= b ? `${a}|${b}` : `${b}|${a}`
+}
+
+export function listCustomerMerges(
+  db: DatabaseSync, status?: CustomerMergeRow['status'],
+): CustomerMergeRow[] {
+  const rows = (status
+    ? db.prepare('SELECT * FROM customer_merges WHERE status = ? ORDER BY name_score DESC, id').all(status)
+    : db.prepare('SELECT * FROM customer_merges ORDER BY name_score DESC, id').all()
+  ) as Record<string, unknown>[]
+  return rows.map(toCustomerMergeRow)
+}
+
+export function getCustomerMerge(db: DatabaseSync, id: number): CustomerMergeRow | null {
+  const row = db.prepare('SELECT * FROM customer_merges WHERE id = ?').get(id)
+  return row ? toCustomerMergeRow(row as Record<string, unknown>) : null
+}
+
+/**
+ * `DO NOTHING` rather than an upsert: a row that is already here has either
+ * been decided or is already waiting, and re-offering it would overwrite a
+ * person's verdict with a machine's opinion.
+ */
+export function insertPendingMerge(db: DatabaseSync, row: {
+  winnerCode: string; loserCode: string
+  nameScore: number; addressScore: number | null; metres: number | null
+}): void {
+  db.prepare(`
+    INSERT INTO customer_merges
+      (winner_code, loser_code, status, name_score, address_score, metres)
+    VALUES (?,?,'pending',?,?,?)
+    ON CONFLICT(winner_code, loser_code) DO NOTHING
+  `).run(row.winnerCode, row.loserCode, row.nameScore, row.addressScore, row.metres)
+}
+
+/** Every pair already recorded, in both orders, whatever its status. */
+export function decidedMergePairs(db: DatabaseSync): Set<string> {
+  const rows = db.prepare('SELECT winner_code, loser_code FROM customer_merges')
+    .all() as Record<string, unknown>[]
+  const out = new Set<string>()
+  for (const r of rows) {
+    out.add(mergePairKey(String(r.winner_code), String(r.loser_code)))
+  }
+  return out
+}
