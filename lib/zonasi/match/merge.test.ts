@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
-import { migrate, listCustomerMerges, insertPendingMerge } from '@/lib/zonasi/db/repository'
+import { migrate, listCustomerMerges, insertPendingMerge, getCustomerMerge } from '@/lib/zonasi/db/repository'
 import { mergeCustomers } from './merge'
 
 let db: DatabaseSync
@@ -157,6 +157,49 @@ describe('mergeCustomers', () => {
     expect(db.prepare('SELECT COUNT(*) n FROM customers').get()).toMatchObject({ n: 2 })
     expect(db.prepare('SELECT COUNT(*) n FROM customer_merges WHERE loser_row IS NOT NULL').get())
       .toMatchObject({ n: 0 })
+    expect(db.isTransaction).toBe(false)
+  })
+
+  it('refuses to re-merge an already merged id and keeps the first record intact', () => {
+    addCustomer('H1', 'SHOP')
+    addCustomer('H2', 'SHOP', { phone: 'FIRST' })
+    const id = queue('H1', 'H2')
+    expect(mergeCustomers(db, { winnerCode: 'H1', loserCode: 'H2', mergeId: id, reason: 'first' }))
+      .toEqual({ ok: true })
+    const before = getCustomerMerge(db, id)!
+
+    // The same pair of codes turns up again, e.g. from a later import.
+    addCustomer('H2', 'SHOP', { phone: 'SECOND' })
+    const result = mergeCustomers(db, { winnerCode: 'H1', loserCode: 'H2', mergeId: id, reason: 'second' })
+
+    expect(result.ok).toBe(false)
+    const after = getCustomerMerge(db, id)!
+    expect(after.loserRow).toBe(before.loserRow)
+    expect(after.decidedAt).toBe(before.decidedAt)
+    expect(after.reason).toBe('first')
+    expect(JSON.parse(after.loserRow!)).toMatchObject({ phone: 'FIRST' })
+    expect(db.prepare("SELECT COUNT(*) n FROM customers WHERE code = 'H2'").get()).toMatchObject({ n: 1 })
+    expect(db.isTransaction).toBe(false)
+  })
+
+  it('undoes the repoint and the overlay move when the merge is refused', () => {
+    addCustomer('J1', 'SHOP')
+    const loser = addCustomer('J2', 'SHOP')
+    addPlace('place-j')
+    db.prepare('INSERT INTO matches (place_id, customer_id, score, status) VALUES (?,?,?,?)')
+      .run('place-j', loser, 1, 'confirmed')
+    db.prepare('INSERT INTO customer_edits (customer_code, patch, deleted, updated_at) VALUES (?,?,?,?)')
+      .run('J2', '{"phone":"021"}', 0, 'now')
+
+    // Both statements above run before the log write fails on the bad id.
+    const result = mergeCustomers(db, { winnerCode: 'J1', loserCode: 'J2', mergeId: 9999 })
+
+    expect(result.ok).toBe(false)
+    expect(Number((db.prepare('SELECT customer_id FROM matches WHERE place_id = ?').get('place-j') as
+      Record<string, unknown>).customer_id)).toBe(loser)
+    const edits = db.prepare('SELECT customer_code FROM customer_edits').all()
+      .map((r) => String((r as Record<string, unknown>).customer_code))
+    expect(edits).toEqual(['J2'])
     expect(db.isTransaction).toBe(false)
   })
 })

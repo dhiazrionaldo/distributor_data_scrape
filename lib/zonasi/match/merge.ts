@@ -52,10 +52,12 @@ export function mergeCustomers(db: DatabaseSync, args: {
     // it destroyed must not happen at all. Matching the pair as well as the id
     // makes `changes === 1` prove two things at once: that the queue row
     // exists, and that it is the row describing THIS pair rather than another.
+    // Requiring 'pending' keeps a finished record from being overwritten: the
+    // first deletion's loser_row must survive any later attempt on the same pair.
     const logged = db.prepare(`
       UPDATE customer_merges
          SET status = 'merged', decided_at = ?, reason = ?, loser_row = ?
-       WHERE id = ? AND winner_code = ? AND loser_code = ?
+       WHERE id = ? AND winner_code = ? AND loser_code = ? AND status = 'pending'
     `).run(new Date().toISOString(), reason, JSON.stringify(loser), mergeId, winnerCode, loserCode)
 
     if (logged.changes !== 1) {
