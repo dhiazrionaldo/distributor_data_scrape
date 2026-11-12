@@ -232,9 +232,8 @@ Only one run executes at a time; a concurrent call gets HTTP 409.
 
 Scraped companies are matched to customers by normalized-name similarity, gated
 on province. High scores link automatically; borderline scores wait in the
-review queue, opened from the **Cek kecocokan data** button in the left rail,
-and their markers read **Perlu dicek apakah ini toko yang sama**. Confirm or
-reject each one.
+review queue in the left rail on the map (a `matches` row with
+`status = 'review'`). Confirm or reject each one.
 
 A decision is permanent: the scraper writes only the `places` table, never
 `matches`, so your review survives every future re-scrape.
@@ -367,10 +366,11 @@ legal entity, and they routinely share no word at all while describing one
 building. So the gate is location and address; the name only ranks and
 contests. When reviewing, judge the address and the distance, not the name.
 
-**Resolving the queue.** Candidates wait in the map's review queue, opened
-from the **Cek kecocokan data** button in the left rail; their markers read
-**Perlu dicek apakah ini toko yang sama**. Confirming one runs `confirmMatch`,
-which also copies the place's precise Google coordinates onto the customer, **unless** the customer's
+**Resolving the queue.** Candidates are `matches` rows with
+`status = 'review'`, and wait in the review queue in the left rail on the map.
+Confirming one runs `confirmMatch`; rejecting one goes through `/api/match`,
+which requires a reason. Confirming also copies the place's precise Google
+coordinates onto the customer, **unless** the customer's
 geocode is already `exact`. Customers that are `approximate` or
 `city_centroid` therefore improve one decision at a time, with no API call.
 
