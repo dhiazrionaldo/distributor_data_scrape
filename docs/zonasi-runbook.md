@@ -357,30 +357,49 @@ distance and name can disagree: for `Yuli Kaca & Aluminium` the nearest
 customer, at 142 m, scores 0.00 on name, while `TOKO KACA YULI` at 896 m
 scores 0.80. Neither signal alone picks the right one.
 
-**A low name score is expected, not a bug.** In the queue you will see lines
-such as `PT.MEGA PACKINDO JAYA -> SEJAHTERA TRANSINDO ABADI` with `nama 0.00`
+**A low name score is expected, not a bug.** In the command's terminal output
+and in the CSV you will see lines such as
+`PT.MEGA PACKINDO JAYA -> SEJAHTERA TRANSINDO ABADI` with `nama 0.00`
 and an address score between 0.50 and 1.00. That is the design. The 7
 confirmed matches have a median name score of 0.20, and four of the seven
 score exactly 0.00: one name is Google's shopfront label, the other an ERP or
 legal entity, and they routinely share no word at all while describing one
 building. So the gate is location and address; the name only ranks and
-contests. When reviewing, judge the address and the distance, not the name.
+contests. When reviewing, judge the address and the distance, not the name. The map's
+review card shows the customer's name, code, city and distance, but neither the
+prospect's name nor any score, so the CSV (which carries both addresses) is
+where this evidence is read.
+
+**`--apply` changes the map before anyone decides.** `isCustomerState` counts
+`customer-review` as a customer state, so the moment `--apply` writes the rows,
+those shops stop being counted as prospects: the prospect counts, the
+whitespace shading, the `/manage` prospect filter and the AI scorer all treat
+them as customers, before any person has ruled. This is a consequence of
+`--apply`, not a defect. "Nothing is auto-linked" means no link is final, not
+that nothing changes.
+
+**The CSV is the only record of the scores.** `confirmMatch` overwrites `score`
+with 1, so after a confirmation the name and address scores that justified the
+row survive only in `data/match-prospects-<timestamp>.csv`. Keep those files.
 
 **Resolving the queue.** Candidates are `matches` rows with
 `status = 'review'`, and wait in the review queue in the left rail on the map.
-Confirming one runs `confirmMatch`; rejecting one goes through `/api/match`,
-which requires a reason. Confirming also copies the place's precise Google
+Both verdicts go through `/api/match`, which accepts `confirmed` and
+`rejected`; only a rejection requires a reason. Confirming runs `confirmMatch`. Confirming also copies the place's precise Google
 coordinates onto the customer, **unless** the customer's
 geocode is already `exact`. Customers that are `approximate` or
 `city_centroid` therefore improve one decision at a time, with no API call.
 
 **Take care with `tanpa-titik` rows.** These are the kabupaten-gate
 candidates, and they are the weakest evidence in the queue: there is no
-distance at all, and the 0.5 address floor is the only thing supporting them.
+distance in the report, and the 0.5 address floor is the only thing supporting them.
 Their customer's coordinate is a kabupaten centre, not a shop, and because a
 `city_centroid` geocode is not `exact`, confirming one **replaces that
 customer's coordinates** with the place's. A wrong confirmation therefore
-relocates the customer on the map.
+relocates the customer on the map. The map's card still shows a distance for
+these rows, because `lib/zonasi/query/zones.ts` computes one anyway; it is the
+distance to the kabupaten centre. It looks precise and says nothing about the
+shop, so do not trust it.
 
 **Ambiguous groups appear only in the CSV.** When one place has several
 plausible customers, or one customer several places, the command queues none
