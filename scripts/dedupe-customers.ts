@@ -1,7 +1,7 @@
 /**
  * Find and collapse duplicate customer rows.
  *
- *   npm run dedupe:customers                   report only, write nothing
+ *   npm run dedupe:customers                   report only, no customer rows touched
  *   npm run dedupe:customers -- --apply        merge the auto class, queue the rest
  *   npm run dedupe:customers -- --db path.db   operate on another database
  *   npm run dedupe:customers -- --apply --ignore-tripwire
@@ -9,6 +9,10 @@
  * Reporting is the default, the opposite way round from import-visits. That
  * script writes rows; this one deletes them, and the safe default for deleting
  * is to do nothing.
+ *
+ * A report run is not read-only, though: it runs `migrate()` on whichever
+ * database it opens and it writes the CSV. What it does not do is change or
+ * delete a customer row — that is what `--apply` is for.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -18,6 +22,7 @@ import { openDb, migrate, listCustomers, listMatches, listPlaces,
 import { buildIdf } from '@/lib/zonasi/match/nameScore'
 import { findDuplicates, customerAddress } from '@/lib/zonasi/match/duplicates'
 import { mergeCustomers } from '@/lib/zonasi/match/merge'
+import { csvField } from './lib/csv'
 
 const args = process.argv.slice(2)
 const apply = args.includes('--apply')
@@ -65,8 +70,8 @@ function main(): void {
   const confirm = pairs.filter((p) => p.klass === 'confirm')
   const skipped = customers.filter((c) => !c.kecCode).length
 
-  console.log(`customers=${customers.length}  auto=${auto.length}  confirm=${confirm.length}`)
-  console.log(`skipped (no kecamatan)=${skipped}  already decided=${already.size}`)
+  console.log(`customer=${customers.length}  otomatis=${auto.length}  perlu konfirmasi=${confirm.length}`)
+  console.log(`dilewati (tanpa kecamatan)=${skipped}  sudah diputuskan=${already.size}`)
 
   const rows = [
     'class,name_score,address_score,metres,winner_code,winner_name,winner_address,loser_code,loser_name,loser_address',
@@ -74,18 +79,18 @@ function main(): void {
       p.klass, p.nameScore.toFixed(3),
       p.addressScore === null ? '' : p.addressScore.toFixed(3),
       p.metres === null ? '' : Math.round(p.metres),
-      p.winner.code, JSON.stringify(p.winner.name), JSON.stringify(customerAddress(p.winner)),
-      p.loser.code, JSON.stringify(p.loser.name), JSON.stringify(customerAddress(p.loser)),
+      p.winner.code, csvField(p.winner.name), csvField(customerAddress(p.winner)),
+      p.loser.code, csvField(p.loser.name), csvField(customerAddress(p.loser)),
     ].join(',')),
   ].join('\n')
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const report = path.resolve(process.cwd(), 'data', `dedupe-${stamp}.csv`)
   fs.writeFileSync(report, rows, 'utf-8')
-  console.log(`report: ${report}`)
+  console.log(`laporan: ${report}`)
 
   for (const p of auto) {
-    console.log(`  AUTO    ${p.winner.code} <- ${p.loser.code}  "${p.winner.name.trim()}"`)
+    console.log(`  OTOMATIS  ${p.winner.code} <- ${p.loser.code}  "${p.winner.name.trim()}"`)
   }
 
   if (!apply) {
@@ -139,7 +144,7 @@ function main(): void {
     })
   }
 
-  console.log(`\nmerged=${merged}  queued for confirmation=${confirm.length}`)
+  console.log(`\ndigabung=${merged}  masuk antrean konfirmasi=${confirm.length}`)
 }
 
 main()
