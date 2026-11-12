@@ -239,7 +239,7 @@ export function addressTokens(raw: string | null | undefined): string[] {
  * the second has. That is the strongest agreement two addresses can reach, and
  * Jaccard scores it 0.33 purely because one row is more verbose.
  *
- * `null` means neither address had a usable token, which is a different fact
+ * `null` means either address had no usable token, which is a different fact
  * from "these addresses disagree" and leads to a different decision.
  */
 export function addressScore(
