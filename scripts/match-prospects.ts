@@ -119,7 +119,7 @@ function main(): void {
   }
 
   console.log(`\nditulis sebagai review=${written}`)
-  console.log('Putuskan di antrean review pada peta. Konfirmasi juga memperbaiki koordinat customer.')
+  console.log('Putuskan di antrean review pada peta. Konfirmasi juga memperbaiki koordinat customer yang geocode-nya belum exact.')
 }
 
 main()

@@ -231,8 +231,10 @@ Only one run executes at a time; a concurrent call gets HTTP 409.
 ## Reviewing matches
 
 Scraped companies are matched to customers by normalized-name similarity, gated
-on province. High scores link automatically; borderline scores land in the
-**Perlu ditinjau** queue in the left rail. Confirm or reject each one.
+on province. High scores link automatically; borderline scores wait in the
+review queue, opened from the **Cek kecocokan data** button in the left rail,
+and their markers read **Perlu dicek apakah ini toko yang sama**. Confirm or
+reject each one.
 
 A decision is permanent: the scraper writes only the `places` table, never
 `matches`, so your review survives every future re-scrape.
@@ -365,11 +367,20 @@ legal entity, and they routinely share no word at all while describing one
 building. So the gate is location and address; the name only ranks and
 contests. When reviewing, judge the address and the distance, not the name.
 
-**Resolving the queue.** Candidates wait in the map's review queue
-(**Perlu ditinjau**). Confirming one runs `confirmMatch`, which also copies the
-place's precise Google coordinates onto the customer, **unless** the customer's
+**Resolving the queue.** Candidates wait in the map's review queue, opened
+from the **Cek kecocokan data** button in the left rail; their markers read
+**Perlu dicek apakah ini toko yang sama**. Confirming one runs `confirmMatch`,
+which also copies the place's precise Google coordinates onto the customer, **unless** the customer's
 geocode is already `exact`. Customers that are `approximate` or
 `city_centroid` therefore improve one decision at a time, with no API call.
+
+**Take care with `tanpa-titik` rows.** These are the kabupaten-gate
+candidates, and they are the weakest evidence in the queue: there is no
+distance at all, and the 0.5 address floor is the only thing supporting them.
+Their customer's coordinate is a kabupaten centre, not a shop, and because a
+`city_centroid` geocode is not `exact`, confirming one **replaces that
+customer's coordinates** with the place's. A wrong confirmation therefore
+relocates the customer on the map.
 
 **Ambiguous groups appear only in the CSV.** When one place has several
 plausible customers, or one customer several places, the command queues none
