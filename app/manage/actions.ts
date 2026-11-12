@@ -420,8 +420,21 @@ export async function rejectMerge(form: FormData): Promise<TagResult> {
     return { ok: false, error: 'Pasangan ini sudah diputuskan sebelumnya.' }
   }
 
-  db.prepare(`UPDATE customer_merges SET status = 'rejected', decided_at = ?, reason = ? WHERE id = ?`)
-    .run(new Date().toISOString(), String(form.get('reason') ?? '').trim() || null, id)
+  // `AND status = 'pending'` rather than trusting the read above, the same
+  // guard mergeCustomers puts on its own log write. The dedupe CLI is a
+  // separate process: if it merged this pair in the window between the read
+  // and this UPDATE, a bare `WHERE id = ?` would flip a 'merged' row to
+  // 'rejected' and wipe its decided_at and reason — leaving a record that says
+  // "not a duplicate" for a pair whose customer row was in fact deleted.
+  const updated = db.prepare(`
+    UPDATE customer_merges
+       SET status = 'rejected', decided_at = ?, reason = ?
+     WHERE id = ? AND status = 'pending'
+  `).run(new Date().toISOString(), String(form.get('reason') ?? '').trim() || null, id)
+
+  if (updated.changes !== 1) {
+    return { ok: false, error: 'Pasangan ini sudah diputuskan sebelumnya.' }
+  }
 
   revalidatePath('/manage/customers')
   return { ok: true }
