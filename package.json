@@ -16,6 +16,7 @@
     "import:visits": "tsx --env-file-if-exists=.env scripts/import-visits.ts",
     "geocode:missing": "tsx --env-file-if-exists=.env scripts/geocode-missing.ts",
     "dedupe:customers": "tsx --env-file-if-exists=.env scripts/dedupe-customers.ts",
+    "match:prospects": "tsx --env-file-if-exists=.env scripts/match-prospects.ts",
     "build:geo": "tsx --env-file-if-exists=.env scripts/build-geo.ts",
     "build:sarea-geo": "tsx --env-file-if-exists=.env scripts/build-sarea-geo.ts"
   },
