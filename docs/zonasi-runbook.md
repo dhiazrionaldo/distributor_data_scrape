@@ -258,6 +258,27 @@ coordinates leave the `customers` table and survive only as JSON in
 `customer_merges.loser_row`. That column is the only way back from a wrong
 merge, so back up the database before `--apply`.
 
+`loser_row` holds **two** things, as
+`{ "customer": {...}, "edit": {...} | null }`: the deleted `customers` row, and
+the loser's own `customer_edits` row — the hand-typed overlay — or `null` when
+it had none. The overlay is recorded because the merge may discard it: the
+winner's own edit wins when both rows carry one, and a tombstoned loser edit is
+never carried across.
+
+**The loser's code is tombstoned.** Deleting the row is not enough on its own:
+`npm run import:visits` and `npm run seed` both re-upsert their whole source, so
+the next routine import would bring the deleted code straight back — and the
+command drops every pair already recorded, so it would never be offered for
+merging again. The merge therefore writes a `customer_edits` tombstone for the
+loser's code inside the same transaction, exactly as deleting a customer from
+`/manage` does. A re-import then skips the code outright (visits) or restores
+the raw row but keeps it hidden from the app and the map (ERP).
+
+**Undoing a merge** therefore means two things, not one: restore the row from
+`loser_row` *and* clear the tombstone — delete the loser's `customer_edits` row,
+or re-apply the overlay recorded under `edit` with `deleted` back to 0. Restoring
+the row alone leaves it invisible.
+
 The winner is chosen in this order: more filled fields, then a row that
 already carries a place match, then an `exact` geocode, then the
 lexicographically lowest code. The last rule exists so two runs cannot
