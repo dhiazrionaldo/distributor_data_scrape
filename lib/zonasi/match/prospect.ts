@@ -15,7 +15,7 @@
 import { metresBetween } from './link'
 import { nameScore, addressScore, type Idf } from './nameScore'
 import { customerAddress } from './duplicates'
-import type { CustomerRow, PlaceRow } from '@/lib/zonasi/db/repository'
+import type { CustomerRow, MatchRow, PlaceRow } from '@/lib/zonasi/db/repository'
 
 /** Address containment at or above this corroborates a pair. */
 export const PROSPECT_ADDRESS_FLOOR = 0.5
@@ -225,4 +225,44 @@ export function findProspectCandidates(
   }
 
   return { queued: queued.sort(byName), ambiguous: [...groups, ...claimed], skippedCustomers }
+}
+
+/**
+ * The links already in `matches`, as claims a candidate has to contest.
+ *
+ * Three kinds of row claim nothing, and each exclusion is load-bearing:
+ *
+ * A `rejected` row says this place is not that customer. It says nothing
+ * about the customer being taken, so counting it would freeze a customer
+ * whose only link was rejected out of the queue permanently.
+ *
+ * A row with no `customerId` names no customer to claim.
+ *
+ * A row whose customer no longer exists lost its claim along with the row it
+ * pointed at. `listCustomers` omits customers a merge or an edit deleted, so
+ * this is what stops a customer that is gone from holding a place hostage.
+ */
+export function linksFromMatches(
+  matches: readonly MatchRow[],
+  customers: readonly Pick<CustomerRow, 'id' | 'code'>[],
+  places: readonly Pick<PlaceRow, 'placeId' | 'name'>[],
+): ExistingLink[] {
+  const codeById = new Map(customers.map((c) => [c.id, c.code]))
+  const nameById = new Map(places.map((p) => [p.placeId, p.name]))
+
+  const links: ExistingLink[] = []
+  for (const m of matches) {
+    if (m.customerId === null || m.status === 'rejected') continue
+    const customerCode = codeById.get(m.customerId)
+    if (customerCode === undefined) continue
+    links.push({
+      customerCode,
+      placeId: m.placeId,
+      // A place absent from the pool still claims its customer. Its id reads
+      // worse in a report than its name, but dropping the claim would be the
+      // bug this function exists to prevent.
+      placeName: nameById.get(m.placeId) ?? m.placeId,
+    })
+  }
+  return links
 }

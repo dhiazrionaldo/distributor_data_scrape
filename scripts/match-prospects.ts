@@ -20,7 +20,7 @@ import {
   openDb, migrate, listCustomers, listPlaces, listMatches, putMatch,
 } from '@/lib/zonasi/db/repository'
 import { buildIdf } from '@/lib/zonasi/match/nameScore'
-import { findProspectCandidates, type ExistingLink } from '@/lib/zonasi/match/prospect'
+import { findProspectCandidates, linksFromMatches } from '@/lib/zonasi/match/prospect'
 import { csvField } from './lib/csv'
 
 /** A scoring change that suddenly matches everything is the failure this catches. */
@@ -46,24 +46,9 @@ function main(): void {
   const places = listPlaces(db)
   const allMatches = listMatches(db)
   const matched = new Set(allMatches.map((m) => m.placeId))
-  const placeNameById = new Map(places.map((p) => [p.placeId, p.name]))
-  const codeById = new Map(customers.map((c) => [c.id, c.code]))
-
-  // A rejection says this place is not that customer; it does not make the
-  // customer taken, so it must not seed a claim. Only rows that assert a live
-  // link do. A row whose customer no longer exists claims nothing either —
-  // its claim died with the row it pointed at.
-  const existingLinks: ExistingLink[] = []
-  for (const m of allMatches) {
-    if (m.customerId === null || m.status === 'rejected') continue
-    const customerCode = codeById.get(m.customerId)
-    if (customerCode === undefined) continue
-    existingLinks.push({
-      customerCode,
-      placeId: m.placeId,
-      placeName: placeNameById.get(m.placeId) ?? m.placeId,
-    })
-  }
+  // Which customers are already spoken for. `linksFromMatches` decides what
+  // counts as a claim — a rejection does not — and it is tested there.
+  const existingLinks = linksFromMatches(allMatches, customers, places)
   const idf = buildIdf([
     ...customers.map((c) => c.nameNorm),
     ...places.map((p) => p.nameNorm),

@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import { buildIdf } from './nameScore'
 import {
-  findProspectCandidates, PROSPECT_MAX_METRES, PROSPECT_CONTEST_METRES,
+  findProspectCandidates, linksFromMatches,
+  PROSPECT_MAX_METRES, PROSPECT_CONTEST_METRES,
   type ExistingLink,
 } from './prospect'
-import type { CustomerRow, PlaceRow } from '@/lib/zonasi/db/repository'
+import type { CustomerRow, MatchRow, PlaceRow } from '@/lib/zonasi/db/repository'
 
 const KEC = '3174031'
 const KAB = '3174'
@@ -32,6 +33,13 @@ function customer(over: Partial<CustomerRow> & { code: string; name: string }): 
     kabCode: KAB, kecCode: KEC, located: 'exact',
     ...over,
   } as CustomerRow
+}
+
+function match(over: Partial<MatchRow> & { placeId: string }): MatchRow {
+  return {
+    customerId: null, score: 0, status: 'auto', reason: null, decidedAt: null,
+    ...over,
+  } as MatchRow
 }
 
 /** Boilerplate-heavy, in the proportions the real 3014-name corpus has. */
@@ -316,13 +324,67 @@ describe('findProspectCandidates', () => {
     })
 
     it('still queues when the only prior row for that customer was rejected', () => {
-      // The script drops rejected rows before building existingLinks, because a
-      // rejection says "not this place", not "this customer is taken". What
-      // reaches the function is therefore an empty list.
+      // End to end through the link builder, because the exclusion that makes
+      // this pass lives there: asserting an empty list queues cleanly would
+      // hold against the unfixed code too, and guard nothing.
       const { places, customers } = fixture()
-      const r = findProspectCandidates(places, customers, idf(), none, [])
+      const rejected = linksFromMatches(
+        [match({ placeId: 'other', customerId: customers[0].id, status: 'rejected' })],
+        customers, places,
+      )
+      expect(rejected).toHaveLength(0)
+      const r = findProspectCandidates(places, customers, idf(), none, rejected)
       expect(r.queued).toHaveLength(1)
       expect(r.ambiguous).toHaveLength(0)
     })
+  })
+})
+
+describe('linksFromMatches', () => {
+  const cust = customer({ code: 'MT250199', name: 'TOKO QN' })
+  const customers = [cust]
+  const places = [place({ placeId: 'p-new', name: 'Toko QN Kaca' })]
+  const pool = [...places, place({ placeId: 'other', name: 'Toko Lain' })]
+
+  it('claims a customer for every status that asserts a live link', () => {
+    for (const status of ['auto', 'confirmed', 'review'] as const) {
+      const links = linksFromMatches(
+        [match({ placeId: 'other', customerId: cust.id, status })], customers, pool,
+      )
+      expect(links, status).toEqual([
+        { customerCode: cust.code, placeId: 'other', placeName: 'Toko Lain' },
+      ])
+    }
+  })
+
+  // A rejection says "not this place", never "this customer is taken".
+  // Counting it would freeze the customer out of the queue permanently.
+  it('ignores a rejected row', () => {
+    expect(linksFromMatches(
+      [match({ placeId: 'other', customerId: cust.id, status: 'rejected' })], customers, pool,
+    )).toEqual([])
+  })
+
+  it('ignores a row that names no customer', () => {
+    expect(linksFromMatches(
+      [match({ placeId: 'other', customerId: null, status: 'auto' })], customers, pool,
+    )).toEqual([])
+  })
+
+  // A merge or an edit-delete drops the customer from `listCustomers`, and
+  // its claim has to die with it or the place it held stays unofferable.
+  it('ignores a row whose customer no longer exists', () => {
+    expect(linksFromMatches(
+      [match({ placeId: 'other', customerId: 99999, status: 'confirmed' })], customers, pool,
+    )).toEqual([])
+  })
+
+  it('falls back to the place id when the place is not in the pool', () => {
+    const links = linksFromMatches(
+      [match({ placeId: 'gone', customerId: cust.id, status: 'auto' })], customers, places,
+    )
+    expect(links).toEqual([
+      { customerCode: cust.code, placeId: 'gone', placeName: 'gone' },
+    ])
   })
 })
