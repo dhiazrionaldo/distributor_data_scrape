@@ -75,9 +75,14 @@ describe('mergeCustomers', () => {
 
     mergeCustomers(db, { winnerCode: 'A1', loserCode: 'A2', mergeId: queue('A1', 'A2') })
 
-    const codes = db.prepare('SELECT customer_code FROM customer_edits').all()
-      .map((r) => String((r as Record<string, unknown>).customer_code))
-    expect(codes).toEqual(['A1'])
+    // A2 keeps a row of its own, but only as the tombstone that stops the next
+    // import resurrecting it: the patch itself has moved to A1.
+    const rows = db.prepare('SELECT customer_code, patch, deleted FROM customer_edits ORDER BY customer_code')
+      .all() as Record<string, unknown>[]
+    expect(rows.map((r) => [String(r.customer_code), Number(r.deleted)]))
+      .toEqual([['A1', 0], ['A2', 1]])
+    expect(String(rows[0].patch)).toContain('021')
+    expect(String(rows[1].patch)).toBe('{}')
   })
 
   it('keeps the winner overlay edit when both rows have one', () => {
@@ -89,9 +94,17 @@ describe('mergeCustomers', () => {
 
     mergeCustomers(db, { winnerCode: 'B1', loserCode: 'B2', mergeId: queue('B1', 'B2') })
 
-    const rows = db.prepare('SELECT customer_code, patch FROM customer_edits').all() as Record<string, unknown>[]
-    expect(rows).toHaveLength(1)
+    const rows = db.prepare('SELECT customer_code, patch, deleted FROM customer_edits ORDER BY customer_code')
+      .all() as Record<string, unknown>[]
+    expect(rows).toHaveLength(2)
+    expect(String(rows[0].customer_code)).toBe('B1')
     expect(String(rows[0].patch)).toContain('WINNER')
+    expect(Number(rows[0].deleted)).toBe(0)
+    // The loser's row is gone and replaced by its tombstone, so LOSER survives
+    // only in loser_row — which is what the test below checks.
+    expect(String(rows[1].customer_code)).toBe('B2')
+    expect(String(rows[1].patch)).toBe('{}')
+    expect(Number(rows[1].deleted)).toBe(1)
   })
 
   it('records the deleted row as JSON against the queue entry', () => {
@@ -108,7 +121,61 @@ describe('mergeCustomers', () => {
     expect(row.status).toBe('merged')
     expect(row.reason).toBe('same shop')
     expect(row.decidedAt).not.toBeNull()
-    expect(JSON.parse(row.loserRow!)).toMatchObject({ code: 'C2', phone: '0211234' })
+    expect(JSON.parse(row.loserRow!))
+      .toMatchObject({ customer: { code: 'C2', phone: '0211234' }, edit: null })
+  })
+
+  it('records the loser overlay edit in the log when both rows have one', () => {
+    addCustomer('K1', 'SHOP')
+    addCustomer('K2', 'SHOP')
+    const stmt = db.prepare('INSERT INTO customer_edits (customer_code, patch, deleted, updated_at) VALUES (?,?,?,?)')
+    stmt.run('K1', '{"phone":"WINNER"}', 0, 'now')
+    stmt.run('K2', '{"phone":"LOSER-TYPED","addr1":"Jl. Diketik Tangan 9"}', 0, 'now')
+    const id = queue('K1', 'K2')
+
+    expect(mergeCustomers(db, { winnerCode: 'K1', loserCode: 'K2', mergeId: id })).toEqual({ ok: true })
+
+    // The loser's own customer_edits row is destroyed by this branch, so the
+    // log is the only place those hand-typed fields can survive. Without them
+    // the deleted row cannot be reconstructed as the operator saw it.
+    const logged = JSON.parse(getCustomerMerge(db, id)!.loserRow!)
+    expect(logged.customer).toMatchObject({ code: 'K2' })
+    expect(JSON.parse(String(logged.edit.patch)))
+      .toEqual({ phone: 'LOSER-TYPED', addr1: 'Jl. Diketik Tangan 9' })
+  })
+
+  it('tombstones the loser code so a re-import cannot resurrect it', () => {
+    addCustomer('L1', 'SHOP')
+    addCustomer('L2', 'SHOP')
+
+    expect(mergeCustomers(db, { winnerCode: 'L1', loserCode: 'L2', mergeId: queue('L1', 'L2') }))
+      .toEqual({ ok: true })
+
+    // Same mechanism deleteCustomer uses: applyVisits skips a tombstoned code
+    // and listCustomers hides it, so the hard delete actually sticks.
+    const tomb = db.prepare('SELECT deleted FROM customer_edits WHERE customer_code = ?')
+      .get('L2') as Record<string, unknown> | undefined
+    expect(tomb).toBeDefined()
+    expect(Number(tomb!.deleted)).toBe(1)
+  })
+
+  it('does not move a tombstoned loser edit onto the winner', () => {
+    addCustomer('M1', 'SHOP')
+    addCustomer('M2', 'SHOP')
+    // The operator tombstoned the loser after the page rendered, or after the
+    // CLI took its read.
+    db.prepare('INSERT INTO customer_edits (customer_code, patch, deleted, updated_at) VALUES (?,?,?,?)')
+      .run('M2', '{"phone":"021"}', 1, 'now')
+
+    expect(mergeCustomers(db, { winnerCode: 'M1', loserCode: 'M2', mergeId: queue('M1', 'M2') }))
+      .toEqual({ ok: true })
+
+    // Carrying `deleted = 1` across would tombstone the surviving row, and
+    // both shops would disappear from the app and the map.
+    expect(db.prepare('SELECT deleted FROM customer_edits WHERE customer_code = ?').get('M1'))
+      .toBeUndefined()
+    expect(db.prepare('SELECT COUNT(*) n FROM customers WHERE code = ?').get('M1'))
+      .toMatchObject({ n: 1 })
   })
 
   it('refuses a loser that does not exist and changes nothing', () => {
@@ -177,7 +244,7 @@ describe('mergeCustomers', () => {
     expect(after.loserRow).toBe(before.loserRow)
     expect(after.decidedAt).toBe(before.decidedAt)
     expect(after.reason).toBe('first')
-    expect(JSON.parse(after.loserRow!)).toMatchObject({ phone: 'FIRST' })
+    expect(JSON.parse(after.loserRow!)).toMatchObject({ customer: { phone: 'FIRST' } })
     expect(db.prepare("SELECT COUNT(*) n FROM customers WHERE code = 'H2'").get()).toMatchObject({ n: 1 })
     expect(db.isTransaction).toBe(false)
   })
