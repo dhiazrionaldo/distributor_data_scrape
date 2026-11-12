@@ -234,4 +234,58 @@ describe('findProspectCandidates', () => {
     )
     expect(at.queued).toHaveLength(1)
   })
+
+  it('refuses a customer that another place lists inside an ambiguous group', () => {
+    // Place A fits X alone and would queue. Place B fits X and Y, so it is
+    // ambiguous, but X is still B's candidate: only one place can be X's listing.
+    const r = findProspectCandidates(
+      [
+        place({ placeId: 'p-a', name: 'Toko Kaca A', address: 'JL. SATU' }),
+        place({ placeId: 'p-b', name: 'Distributor kaca', address: 'JL. SATU', lat: -6.2 + 400 * M }),
+      ],
+      [
+        customer({ code: 'MT250010', name: 'Toko Kaca A', addr1: 'JL. SATU', lat: -6.2 + 200 * M }),
+        customer({ code: 'MT250011', name: 'Glass World', addr1: 'JL. SATU', lat: -6.2 + 500 * M }),
+      ],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(0)
+    const a = r.ambiguous.find((g) => g.placeId === 'p-a')
+    expect(a?.reason).toBe('customer-claimed')
+  })
+
+  it('rejects a pair just outside the acceptance ceiling', () => {
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-out', name: 'Toko QN Kaca', address: 'JL. SATU' })],
+      [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. SATU', lat: -6.2 + 260 * M })],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(0)
+    expect(r.ambiguous).toHaveLength(0)
+  })
+
+  it('still contests a rival just inside the contest radius', () => {
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-in', name: 'Yuli Kaca & Aluminium', address: 'JL. PASAR MINGGU' })],
+      [
+        customer({ code: 'MT260083', name: 'Mitra Mandiri', addr1: 'JL. PASAR MINGGU', lat: -6.2 + 100 * M }),
+        customer({ code: 'MT250352', name: 'TOKO KACA YULI', addr1: 'JL. PASAR MINGGU', lat: -6.2 + 1950 * M }),
+      ],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(0)
+    expect(r.ambiguous[0].reason).toBe('rival')
+  })
+
+  it('reports no distance for a kabupaten-gate candidate', () => {
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-k', name: 'Toko Kaca Guess', address: 'JL. SATU' })],
+      [customer({
+        code: 'MT250005', name: 'Toko Kaca Guess', addr1: 'JL. SATU',
+        lat: -6.2 + 10 * M, geocodeStatus: 'city_centroid',
+      })],
+      idf(), none,
+    )
+    expect(r.queued[0].metres).toBeNull()
+  })
 })

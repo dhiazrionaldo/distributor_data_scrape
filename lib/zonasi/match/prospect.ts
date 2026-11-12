@@ -112,7 +112,10 @@ export function findProspectCandidates(
     placeId: p.placeId, placeName: p.name,
     customerCode: c.code, customerName: c.name,
     nameScore: nameScore(p.nameNorm, c.nameNorm, idf),
-    addressScore: address, metres: metresApart(p, c), gate,
+    addressScore: address,
+    // A kabupaten-gate customer sits at a city centre, so a distance to it
+    // would read as precise while measuring nothing about a shop.
+    metres: gate === 'kabupaten' ? null : metresApart(p, c), gate,
   })
 
   // First pass: per place, decide accepted-or-ambiguous without yet knowing
@@ -150,7 +153,7 @@ export function findProspectCandidates(
     if (near.length > 1) {
       groups.push({
         placeId: p.placeId, placeName: p.name,
-        candidates: [...near].sort(byName), reason: 'multiple',
+        candidates: near.sort(byName), reason: 'multiple',
       })
       continue
     }
@@ -171,19 +174,24 @@ export function findProspectCandidates(
 
   // Second pass: a customer two places both claim cannot be linked to either
   // from here, because only one of them can be that business.
+  // Every appearance counts, including inside an ambiguous group: a customer
+  // another place also fits cannot be handed to this one.
   const claims = new Map<string, number>()
-  for (const a of accepted) claims.set(a.customerCode, (claims.get(a.customerCode) ?? 0) + 1)
+  const claim = (c: ProspectCandidate) => claims.set(c.customerCode, (claims.get(c.customerCode) ?? 0) + 1)
+  for (const a of accepted) claim(a)
+  for (const g of groups) for (const c of g.candidates) claim(c)
 
   const queued: ProspectCandidate[] = []
+  const claimed: ProspectGroup[] = []
   for (const a of accepted) {
     if (claims.get(a.customerCode) === 1) queued.push(a)
     else {
-      groups.push({
+      claimed.push({
         placeId: a.placeId, placeName: a.placeName,
         candidates: [a], reason: 'customer-claimed',
       })
     }
   }
 
-  return { queued: queued.sort(byName), ambiguous: groups, skippedCustomers }
+  return { queued: queued.sort(byName), ambiguous: [...groups, ...claimed], skippedCustomers }
 }
