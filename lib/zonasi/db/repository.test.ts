@@ -473,20 +473,30 @@ describe('visit_rulings', () => {
 // A review screen that has never been rendered is the reason this exists:
 // without an override the only database the app can open is the live one.
 describe('DEFAULT_DB_PATH', () => {
+  // Save and restore this one variable by hand rather than reaching for
+  // `vi.stubEnv`/`vi.unstubAllEnvs`. `process.env` is shared across test files
+  // in a worker, and unstubbing restores every variable to vitest's snapshot —
+  // including ones another file deliberately deleted. `app/api/analis` and
+  // `app/api/score/top-up` both delete their key to assert a 503, and an
+  // unstub landing between their delete and their request hands the key back
+  // and fails them. Touching only our own variable cannot do that.
+  const ORIGINAL = process.env.ZONASI_DB_PATH
+
   afterEach(() => {
-    vi.unstubAllEnvs()
+    if (ORIGINAL === undefined) delete process.env.ZONASI_DB_PATH
+    else process.env.ZONASI_DB_PATH = ORIGINAL
     vi.resetModules()
   })
 
   it('falls back to data/zonasi.db under the working directory', async () => {
-    vi.stubEnv('ZONASI_DB_PATH', '')
+    delete process.env.ZONASI_DB_PATH
     vi.resetModules()
     const mod = await import('./repository')
     expect(mod.DEFAULT_DB_PATH).toBe(path.resolve(process.cwd(), 'data/zonasi.db'))
   })
 
   it('points at ZONASI_DB_PATH when one is set', async () => {
-    vi.stubEnv('ZONASI_DB_PATH', 'tmp/salinan.db')
+    process.env.ZONASI_DB_PATH = 'tmp/salinan.db'
     vi.resetModules()
     const mod = await import('./repository')
     expect(mod.DEFAULT_DB_PATH).toBe(path.resolve('tmp/salinan.db'))
