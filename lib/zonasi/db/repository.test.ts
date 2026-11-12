@@ -1,10 +1,10 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
   openDb, migrate, upsertCustomers, listCustomers, setCustomerGeocode,
   upsertPlaces, listPlaces, putMatch, listMatches, getMatch,
-  startRun, finishRun, latestRun,
+  startRun, finishRun, latestRun, resolveDbPath,
   markProvinceScraped, staleProvinces, ScrapeInProgressError,
   syncAreas, listAreas, setCustomerLocation, setPlaceLocation,
   listPlaceScores, putPlaceScores,
@@ -472,33 +472,33 @@ describe('visit_rulings', () => {
 
 // A review screen that has never been rendered is the reason this exists:
 // without an override the only database the app can open is the live one.
-describe('DEFAULT_DB_PATH', () => {
-  // Save and restore this one variable by hand rather than reaching for
-  // `vi.stubEnv`/`vi.unstubAllEnvs`. `process.env` is shared across test files
-  // in a worker, and unstubbing restores every variable to vitest's snapshot —
-  // including ones another file deliberately deleted. `app/api/analis` and
-  // `app/api/score/top-up` both delete their key to assert a 503, and an
-  // unstub landing between their delete and their request hands the key back
-  // and fails them. Touching only our own variable cannot do that.
-  const ORIGINAL = process.env.ZONASI_DB_PATH
+// Takes the environment as an argument so these never touch `process.env`.
+// An earlier version stubbed the variable and reset the module registry, and
+// that made the suite flaky: `process.env` and the registry are shared between
+// test files in a worker, and /api/analis and /api/score/top-up both delete
+// their API key to assert a 503. Measured at the time: 3 failures without this
+// block, 3 to 5 with it. A pure function needs none of that.
+describe('resolveDbPath', () => {
+  const CWD = path.resolve('/srv/zonasi')
 
-  afterEach(() => {
-    if (ORIGINAL === undefined) delete process.env.ZONASI_DB_PATH
-    else process.env.ZONASI_DB_PATH = ORIGINAL
-    vi.resetModules()
+  it('falls back to data/zonasi.db under the working directory', () => {
+    expect(resolveDbPath({}, CWD)).toBe(path.join(CWD, 'data', 'zonasi.db'))
   })
 
-  it('falls back to data/zonasi.db under the working directory', async () => {
-    delete process.env.ZONASI_DB_PATH
-    vi.resetModules()
-    const mod = await import('./repository')
-    expect(mod.DEFAULT_DB_PATH).toBe(path.resolve(process.cwd(), 'data/zonasi.db'))
+  it('resolves a relative ZONASI_DB_PATH against the working directory', () => {
+    expect(resolveDbPath({ ZONASI_DB_PATH: 'tmp/salinan.db' }, CWD))
+      .toBe(path.join(CWD, 'tmp', 'salinan.db'))
   })
 
-  it('points at ZONASI_DB_PATH when one is set', async () => {
-    process.env.ZONASI_DB_PATH = 'tmp/salinan.db'
-    vi.resetModules()
-    const mod = await import('./repository')
-    expect(mod.DEFAULT_DB_PATH).toBe(path.resolve('tmp/salinan.db'))
+  it('keeps an absolute ZONASI_DB_PATH as it is', () => {
+    const absolute = path.resolve('/data/salinan.db')
+    expect(resolveDbPath({ ZONASI_DB_PATH: absolute }, CWD)).toBe(absolute)
+  })
+
+  // A variable present but empty is what `.env` gives for `ZONASI_DB_PATH=`,
+  // and it means "unset", not "open the working directory as a database".
+  it('ignores a blank ZONASI_DB_PATH', () => {
+    expect(resolveDbPath({ ZONASI_DB_PATH: '   ' }, CWD))
+      .toBe(path.join(CWD, 'data', 'zonasi.db'))
   })
 })

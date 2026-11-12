@@ -96,13 +96,21 @@ export interface RunRow {
  * screen against production data or never to render it at all. Unset, this
  * resolves exactly as it always did.
  *
- * Read once at import, like the value it replaces. Setting the variable after
- * the module loads changes nothing, so it belongs in the environment of the
- * process, not in code.
+ * `DEFAULT_DB_PATH` reads the variable once at import, like the constant it
+ * replaces, so setting it after the module loads changes nothing: it belongs
+ * in the environment of the process, not in code. The resolution itself is a
+ * pure function so it can be tested without touching `process.env`, which is
+ * shared between test files in a worker and is not ours to disturb.
  */
-export const DEFAULT_DB_PATH = process.env.ZONASI_DB_PATH
-  ? path.resolve(process.env.ZONASI_DB_PATH)
-  : path.resolve(process.cwd(), 'data/zonasi.db')
+export function resolveDbPath(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  cwd: string = process.cwd(),
+): string {
+  const override = env.ZONASI_DB_PATH?.trim()
+  return path.resolve(cwd, override || 'data/zonasi.db')
+}
+
+export const DEFAULT_DB_PATH = resolveDbPath()
 
 export function openDb(dbPath: string = DEFAULT_DB_PATH): DatabaseSync {
   if (dbPath !== ':memory:') {
