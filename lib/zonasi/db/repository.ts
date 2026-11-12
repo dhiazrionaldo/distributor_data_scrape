@@ -87,7 +87,22 @@ export interface RunRow {
   error: string | null
 }
 
-export const DEFAULT_DB_PATH = path.resolve(process.cwd(), 'data/zonasi.db')
+/**
+ * Where the database lives when the caller does not say.
+ *
+ * `ZONASI_DB_PATH` exists so the app can be pointed at a copy. Without it the
+ * only database a page can open is the live one, which left the merge queue
+ * at `/manage/customers` unverifiable: the choice was to render a review
+ * screen against production data or never to render it at all. Unset, this
+ * resolves exactly as it always did.
+ *
+ * Read once at import, like the value it replaces. Setting the variable after
+ * the module loads changes nothing, so it belongs in the environment of the
+ * process, not in code.
+ */
+export const DEFAULT_DB_PATH = process.env.ZONASI_DB_PATH
+  ? path.resolve(process.env.ZONASI_DB_PATH)
+  : path.resolve(process.cwd(), 'data/zonasi.db')
 
 export function openDb(dbPath: string = DEFAULT_DB_PATH): DatabaseSync {
   if (dbPath !== ':memory:') {

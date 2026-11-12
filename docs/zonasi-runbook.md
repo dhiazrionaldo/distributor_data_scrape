@@ -28,6 +28,7 @@ the key silently never reaches the script.
 | `ADMIN_USER` | `/manage` login username. Defaults to `admin` when unset. |
 | `ADMIN_PASSWORD` | `/manage` login password. Defaults to `123` when unset. |
 | `ANTHROPIC_API_KEY` | Powers the Analis Pasar chat (`claude-haiku-4-5`). Unset, `/api/analis` refuses with a 503 and the rest of the app is unaffected. |
+| `ZONASI_DB_PATH` | Optional. The SQLite file the app and the scripts open when no `--db` is given. **Leave it blank in production.** Unset, the path is `data/zonasi.db` under the working directory, exactly as before. Set it to a copy to exercise `/manage` against real data without risking it. Read once at import, so it must be in the process environment before the server starts. |
 
 ### Analis Pasar cost and limits
 

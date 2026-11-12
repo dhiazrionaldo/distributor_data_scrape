@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import path from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'
 import {
   openDb, migrate, upsertCustomers, listCustomers, setCustomerGeocode,
@@ -466,5 +467,28 @@ describe('visit_rulings', () => {
       reason: 'ragu', decidedAt: '2026-11-02T04:00:00.000Z',
     }])).toThrow()
     expect(latestVisitRulings(db).size).toBe(0)
+  })
+})
+
+// A review screen that has never been rendered is the reason this exists:
+// without an override the only database the app can open is the live one.
+describe('DEFAULT_DB_PATH', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.resetModules()
+  })
+
+  it('falls back to data/zonasi.db under the working directory', async () => {
+    vi.stubEnv('ZONASI_DB_PATH', '')
+    vi.resetModules()
+    const mod = await import('./repository')
+    expect(mod.DEFAULT_DB_PATH).toBe(path.resolve(process.cwd(), 'data/zonasi.db'))
+  })
+
+  it('points at ZONASI_DB_PATH when one is set', async () => {
+    vi.stubEnv('ZONASI_DB_PATH', 'tmp/salinan.db')
+    vi.resetModules()
+    const mod = await import('./repository')
+    expect(mod.DEFAULT_DB_PATH).toBe(path.resolve('tmp/salinan.db'))
   })
 })
