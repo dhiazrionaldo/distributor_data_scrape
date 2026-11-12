@@ -66,6 +66,16 @@ describe('customer_merges', () => {
     expect(decided.has(mergePairKey('B', 'A'))).toBe(true)
   })
 
+  it('rejects a status the table does not allow', () => {
+    // The column drives the queue filter, the merge guard and the reject
+    // guard; a typo'd status would make a row invisible to all three rather
+    // than loudly wrong.
+    expect(() => db.prepare(`
+      INSERT INTO customer_merges (winner_code, loser_code, status, name_score)
+      VALUES ('A', 'B', 'penidng', 1)
+    `).run()).toThrow(/CHECK constraint/)
+  })
+
   it('returns null for an id that does not exist', () => {
     expect(getCustomerMerge(db, 999)).toBeNull()
   })

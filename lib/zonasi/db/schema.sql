@@ -146,14 +146,20 @@ CREATE TABLE IF NOT EXISTS visit_rulings (
 CREATE INDEX IF NOT EXISTS visit_rulings_place ON visit_rulings(place_id, id DESC);
 
 -- Duplicate customer pairs: the queue awaiting a human decision, and the
--- record of what a merge destroyed. `loser_row` holds the deleted row as JSON,
--- which is the only way back from a hard merge. See
--- docs/superpowers/specs/2026-11-11-customer-dedupe-design.md.
+-- record of what a merge destroyed. `loser_row` holds the deleted row as JSON
+-- — `{ "customer": {...}, "edit": {...} | null }`, the `customers` row plus the
+-- loser's `customer_edits` row — which is the only way back from a hard merge.
+-- See docs/superpowers/specs/2026-11-11-customer-dedupe-design.md.
+--
+-- `status` is constrained for the same reason `visit_rulings.verdict` is: the
+-- queue filter, the merge guard and the reject guard all compare against these
+-- three strings, so a fourth value would make a row invisible to every one of
+-- them instead of loudly wrong.
 CREATE TABLE IF NOT EXISTS customer_merges (
   id            INTEGER PRIMARY KEY,
   winner_code   TEXT NOT NULL,
   loser_code    TEXT NOT NULL,
-  status        TEXT NOT NULL,
+  status        TEXT NOT NULL CHECK (status IN ('pending', 'merged', 'rejected')),
   name_score    REAL NOT NULL,
   address_score REAL,
   metres        REAL,
