@@ -77,16 +77,20 @@ function main(): void {
   console.log(`siap antrean=${result.queued.length}  perlu dilihat manual=${result.ambiguous.length}`)
 
   const rows = [
-    'kelas,alasan,gate,skor_nama,skor_alamat,meter,place_id,nama_prospek,kode_customer,nama_customer',
+    'kelas,alasan,gate,skor_nama,skor_alamat,meter,place_id,nama_prospek,alamat_prospek,kode_customer,nama_customer,alamat_customer,saingan',
     ...result.queued.map((c) => [
       'antrean', '', c.gate, c.nameScore.toFixed(3), c.addressScore.toFixed(3),
       c.metres === null ? '' : Math.round(c.metres),
-      csvField(c.placeId), csvField(c.placeName), csvField(c.customerCode), csvField(c.customerName),
+      csvField(c.placeId), csvField(c.placeName), csvField(c.placeAddress ?? ''),
+      csvField(c.customerCode), csvField(c.customerName), csvField(c.customerAddress ?? ''),
+      '',
     ].join(',')),
     ...result.ambiguous.flatMap((g) => g.candidates.map((c) => [
       'ambigu', g.reason, c.gate, c.nameScore.toFixed(3), c.addressScore.toFixed(3),
       c.metres === null ? '' : Math.round(c.metres),
-      csvField(c.placeId), csvField(c.placeName), csvField(c.customerCode), csvField(c.customerName),
+      csvField(c.placeId), csvField(c.placeName), csvField(c.placeAddress ?? ''),
+      csvField(c.customerCode), csvField(c.customerName), csvField(c.customerAddress ?? ''),
+      csvField((g.claimedBy ?? []).join(' | ')),
     ].join(','))),
   ].join('\n') + '\n'
 

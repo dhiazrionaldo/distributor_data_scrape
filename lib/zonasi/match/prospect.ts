@@ -38,8 +38,10 @@ export type ProspectGate = 'kecamatan' | 'kabupaten'
 export interface ProspectCandidate {
   placeId: string
   placeName: string
+  placeAddress: string | null
   customerCode: string
   customerName: string
+  customerAddress: string | null
   nameScore: number
   addressScore: number
   metres: number | null
@@ -119,8 +121,8 @@ export function findProspectCandidates(
   const candidate = (
     p: PlaceRow, c: CustomerRow, address: number, gate: ProspectGate,
   ): ProspectCandidate => ({
-    placeId: p.placeId, placeName: p.name,
-    customerCode: c.code, customerName: c.name,
+    placeId: p.placeId, placeName: p.name, placeAddress: p.address,
+    customerCode: c.code, customerName: c.name, customerAddress: customerAddress(c),
     nameScore: nameScore(p.nameNorm, c.nameNorm, idf),
     addressScore: address,
     // A kabupaten-gate customer sits at a city centre, so a distance to it
