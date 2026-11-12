@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { buildIdf } from './nameScore'
 import {
   findProspectCandidates, PROSPECT_MAX_METRES, PROSPECT_CONTEST_METRES,
+  type ExistingLink,
 } from './prospect'
 import type { CustomerRow, PlaceRow } from '@/lib/zonasi/db/repository'
 
@@ -52,7 +53,7 @@ describe('findProspectCandidates', () => {
     const r = findProspectCandidates(
       [place({ placeId: 'p-qn', name: 'Toko QN Kaca', address: 'JL. KEBON JERUK NO.5' })],
       [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. KEBON JERUK NO.5', lat: -6.2 + 18 * M })],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(1)
     expect(r.queued[0].customerCode).toBe('MT250199')
@@ -66,7 +67,7 @@ describe('findProspectCandidates', () => {
     const r = findProspectCandidates(
       [place({ placeId: 'p-murah', name: 'TOKO KACA MURAH', address: 'JL. RAYA CEGER NO.64' })],
       [customer({ code: 'MT250367', name: 'Jaya Mandiri Glass', addr1: 'JL. RAYA CEGER NO.64', lat: -6.2 + 10 * M })],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(1)
     expect(r.queued[0].nameScore).toBeLessThan(0.45)
@@ -77,7 +78,7 @@ describe('findProspectCandidates', () => {
     const r = findProspectCandidates(
       [place({ placeId: 'p-dunia', name: 'Toko Kaca Sinar Dunia', address: 'JL. MERDEKA RAYA' })],
       [customer({ code: '1103295', name: 'ISKANDAR ALI', addr1: 'JL. MERDEKA RAYA', lat: -6.2 + 1125 * M })],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(0)
     expect(r.ambiguous).toHaveLength(0)
@@ -94,7 +95,7 @@ describe('findProspectCandidates', () => {
         customer({ code: 'MT260083', name: 'Mitra Mandiri', addr1: 'JL. PASAR MINGGU', lat: -6.2 + 142 * M }),
         customer({ code: 'MT250352', name: 'TOKO KACA YULI', addr1: 'JL. PASAR MINGGU', lat: -6.2 + 896 * M }),
       ],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(0)
     expect(r.ambiguous).toHaveLength(1)
@@ -115,7 +116,7 @@ describe('findProspectCandidates', () => {
         customer({ code: 'MT260037', name: 'Sultan Kaca', addr1: 'JL. CILEDUG RAYA', lat: -6.2 + 160 * M }),
         customer({ code: 'MT250351', name: 'Toko Kaca Cahaya', addr1: 'JL. CILEDUG RAYA', lat: -6.2 + 638 * M }),
       ],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(0)
     expect(r.ambiguous[0].reason).toBe('rival')
@@ -129,7 +130,7 @@ describe('findProspectCandidates', () => {
         customer({ code: 'MT260083', name: 'Mitra Mandiri', addr1: 'JL. PASAR MINGGU', lat: -6.2 + 100 * M }),
         customer({ code: 'MT250352', name: 'TOKO KACA YULI', addr1: 'JL. PASAR MINGGU', lat: -6.2 + far * M }),
       ],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(1)
     expect(r.queued[0].customerCode).toBe('MT260083')
@@ -142,7 +143,7 @@ describe('findProspectCandidates', () => {
         customer({ code: 'MT250304', name: 'Berlian Kaca Tunggal', addr1: 'JL. SATU', lat: -6.2 + 52 * M }),
         customer({ code: 'MT250257', name: 'Glass World', addr1: 'JL. SATU', lat: -6.2 + 44 * M }),
       ],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(0)
     expect(r.ambiguous[0].reason).toBe('multiple')
@@ -155,7 +156,7 @@ describe('findProspectCandidates', () => {
         place({ placeId: 'p-b', name: 'Toko Kaca B', address: 'JL. SATU' }),
       ],
       [customer({ code: 'MT250001', name: 'Kaca Bersama', addr1: 'JL. SATU', lat: -6.2 + 20 * M })],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(0)
     expect(r.ambiguous).toHaveLength(2)
@@ -171,7 +172,7 @@ describe('findProspectCandidates', () => {
         code: 'MT250005', name: 'Toko Kaca Guess', addr1: 'JL. SATU',
         lat: -6.2 + 10 * M, geocodeStatus: 'city_centroid',
       })],
-      idf(), none,
+      idf(), none, [],
     )
     // Reachable only by the kabupaten gate, and marked as such.
     expect(r.queued).toHaveLength(1)
@@ -182,7 +183,7 @@ describe('findProspectCandidates', () => {
     const r = findProspectCandidates(
       [place({ placeId: 'p-x', name: 'Toko Kaca X', address: 'JL. SATU' })],
       [customer({ code: 'MT250092', name: 'Toko Kaca X', addr1: 'JL. SATU', kecCode: null, kabCode: null })],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(0)
     expect(r.skippedCustomers).toBe(1)
@@ -192,7 +193,7 @@ describe('findProspectCandidates', () => {
     const r = findProspectCandidates(
       [place({ placeId: 'p-done', name: 'Toko QN Kaca', address: 'JL. SATU' })],
       [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. SATU', lat: -6.2 + 18 * M })],
-      idf(), new Set(['p-done']),
+      idf(), new Set(['p-done']), [],
     )
     expect(r.queued).toHaveLength(0)
     expect(r.ambiguous).toHaveLength(0)
@@ -202,7 +203,7 @@ describe('findProspectCandidates', () => {
     const r = findProspectCandidates(
       [place({ placeId: 'p-noaddr', name: 'Toko QN Kaca', address: 'JL. BERBEDA SEKALI' })],
       [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. LAIN LAGI', lat: -6.2 + 5 * M })],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(0)
   })
@@ -217,7 +218,7 @@ describe('findProspectCandidates', () => {
         customer({ code: 'MT250367', name: 'Jaya Mandiri Glass', addr1: 'JL. SATU', lat: -6.2 + 10 * M }),
         customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. DUA', lat: -6.2 + 18 * M }),
       ],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(2)
     expect(r.queued[0].customerCode).toBe('MT250199')
@@ -230,7 +231,7 @@ describe('findProspectCandidates', () => {
     const at = findProspectCandidates(
       [place({ placeId: 'p-at', name: 'Toko QN Kaca', address: 'JL. SATU' })],
       [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. SATU', lat: -6.2 + (PROSPECT_MAX_METRES - 1) * M })],
-      idf(), none,
+      idf(), none, [],
     )
     expect(at.queued).toHaveLength(1)
   })
@@ -247,7 +248,7 @@ describe('findProspectCandidates', () => {
         customer({ code: 'MT250010', name: 'Toko Kaca A', addr1: 'JL. SATU', lat: -6.2 + 200 * M }),
         customer({ code: 'MT250011', name: 'Glass World', addr1: 'JL. SATU', lat: -6.2 + 500 * M }),
       ],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(0)
     const a = r.ambiguous.find((g) => g.placeId === 'p-a')
@@ -258,7 +259,7 @@ describe('findProspectCandidates', () => {
     const r = findProspectCandidates(
       [place({ placeId: 'p-out', name: 'Toko QN Kaca', address: 'JL. SATU' })],
       [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. SATU', lat: -6.2 + 260 * M })],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(0)
     expect(r.ambiguous).toHaveLength(0)
@@ -271,7 +272,7 @@ describe('findProspectCandidates', () => {
         customer({ code: 'MT260083', name: 'Mitra Mandiri', addr1: 'JL. PASAR MINGGU', lat: -6.2 + 100 * M }),
         customer({ code: 'MT250352', name: 'TOKO KACA YULI', addr1: 'JL. PASAR MINGGU', lat: -6.2 + 1950 * M }),
       ],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued).toHaveLength(0)
     expect(r.ambiguous[0].reason).toBe('rival')
@@ -284,8 +285,44 @@ describe('findProspectCandidates', () => {
         code: 'MT250005', name: 'Toko Kaca Guess', addr1: 'JL. SATU',
         lat: -6.2 + 10 * M, geocodeStatus: 'city_centroid',
       })],
-      idf(), none,
+      idf(), none, [],
     )
     expect(r.queued[0].metres).toBeNull()
+  })
+
+  describe('customers an earlier match row already speaks for', () => {
+    const fixture = () => ({
+      places: [place({ placeId: 'p-new', name: 'Toko QN Kaca', address: 'JL. KEBON JERUK NO.5' })],
+      customers: [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. KEBON JERUK NO.5', lat: -6.2 + 18 * M })],
+    })
+    const link: ExistingLink = {
+      customerCode: 'MT250199', placeId: 'p-old', placeName: 'Rukun59 Jaya',
+    }
+
+    it('never queues a customer another match row already speaks for', () => {
+      const { places, customers } = fixture()
+      const r = findProspectCandidates(places, customers, idf(), none, [link])
+      expect(r.queued).toHaveLength(0)
+      expect(r.ambiguous).toHaveLength(1)
+      expect(r.ambiguous[0].reason).toBe('customer-claimed')
+      expect(r.ambiguous[0].candidates[0].customerCode).toBe('MT250199')
+    })
+
+    it('names the place that already claims the customer', () => {
+      const { places, customers } = fixture()
+      const r = findProspectCandidates(places, customers, idf(), none, [link])
+      expect(r.ambiguous[0].claimedBy).toContain('Rukun59 Jaya')
+      expect(r.ambiguous[0].claimedBy).not.toContain('Toko QN Kaca')
+    })
+
+    it('still queues when the only prior row for that customer was rejected', () => {
+      // The script drops rejected rows before building existingLinks, because a
+      // rejection says "not this place", not "this customer is taken". What
+      // reaches the function is therefore an empty list.
+      const { places, customers } = fixture()
+      const r = findProspectCandidates(places, customers, idf(), none, [])
+      expect(r.queued).toHaveLength(1)
+      expect(r.ambiguous).toHaveLength(0)
+    })
   })
 })

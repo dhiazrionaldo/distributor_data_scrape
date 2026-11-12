@@ -46,12 +46,21 @@ export interface ProspectCandidate {
   gate: ProspectGate
 }
 
+/** A match row that already speaks for a customer, used to contest claims. */
+export interface ExistingLink {
+  customerCode: string
+  placeId: string
+  placeName: string
+}
+
 export interface ProspectGroup {
   placeId: string
   placeName: string
   /** Every candidate, best name first, so a report can show the alternatives. */
   candidates: ProspectCandidate[]
   reason: 'multiple' | 'rival' | 'customer-claimed'
+  /** For `customer-claimed`: the other places speaking for that customer. */
+  claimedBy?: string[]
 }
 
 export interface ProspectResult {
@@ -88,6 +97,7 @@ export function findProspectCandidates(
   customers: readonly CustomerRow[],
   idf: Idf,
   alreadyMatched: ReadonlySet<string>,
+  existingLinks: readonly ExistingLink[],
 ): ProspectResult {
   const byKec = new Map<string, CustomerRow[]>()
   const byKab = new Map<string, CustomerRow[]>()
@@ -172,25 +182,44 @@ export function findProspectCandidates(
     accepted.push(winner)
   }
 
-  // Second pass: a customer two places both claim cannot be linked to either
-  // from here, because only one of them can be that business.
-  // Every appearance counts, including inside an ambiguous group: a customer
-  // another place also fits cannot be handed to this one.
-  const claims = new Map<string, number>()
-  const claim = (c: ProspectCandidate) => claims.set(c.customerCode, (claims.get(c.customerCode) ?? 0) + 1)
-  for (const a of accepted) claim(a)
-  for (const g of groups) for (const c of g.candidates) claim(c)
+  // Second pass: a customer that another place already speaks for cannot be
+  // linked from here, because only one of them is that business. The claim
+  // can come from this run or from a match row written earlier — the earlier
+  // kind is the one a within-run count cannot see, and on live data it is the
+  // majority of them.
+  const claimants = new Map<string, ExistingLink[]>()
+  const claim = (code: string, l: ExistingLink) =>
+    claimants.set(code, [...(claimants.get(code) ?? []), l])
+
+  for (const l of existingLinks) claim(l.customerCode, l)
+  for (const a of accepted) {
+    claim(a.customerCode, {
+      customerCode: a.customerCode, placeId: a.placeId, placeName: a.placeName,
+    })
+  }
+  for (const g of groups) {
+    for (const c of g.candidates) {
+      claim(c.customerCode, {
+        customerCode: c.customerCode, placeId: g.placeId, placeName: g.placeName,
+      })
+    }
+  }
 
   const queued: ProspectCandidate[] = []
   const claimed: ProspectGroup[] = []
   for (const a of accepted) {
-    if (claims.get(a.customerCode) === 1) queued.push(a)
-    else {
-      claimed.push({
-        placeId: a.placeId, placeName: a.placeName,
-        candidates: [a], reason: 'customer-claimed',
-      })
+    const all = claimants.get(a.customerCode) ?? []
+    if (all.length === 1) {
+      queued.push(a)
+      continue
     }
+    claimed.push({
+      placeId: a.placeId, placeName: a.placeName,
+      candidates: [a], reason: 'customer-claimed',
+      // Naming the rivals is what makes this row actionable: sometimes the
+      // prior link is the weak one and this candidate is the correction.
+      claimedBy: all.filter((l) => l.placeId !== a.placeId).map((l) => l.placeName),
+    })
   }
 
   return { queued: queued.sort(byName), ambiguous: [...groups, ...claimed], skippedCustomers }
