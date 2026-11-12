@@ -1,7 +1,7 @@
 /**
  * Offer unmatched Google prospects to a person as a review queue.
  *
- *   npm run match:prospects              report only, writes nothing
+ *   npm run match:prospects              report only: writes the CSV, no match rows
  *   npm run match:prospects -- --apply   write the queue as `review` rows
  *   npm run match:prospects -- --db p    operate on another database
  *
@@ -84,6 +84,8 @@ function main(): void {
       ` | ${c.placeName} -> ${c.customerName} [${c.customerCode}]`,
     )
   }
+
+  console.log('Catatan: skor nama rendah itu wajar di sini; yang menentukan adalah alamat dan jarak.')
 
   if (!apply) {
     console.log('\nLaporan saja. Jalankan dengan --apply untuk mengisi antrean review.')

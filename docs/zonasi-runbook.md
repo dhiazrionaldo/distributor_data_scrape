@@ -329,6 +329,76 @@ class.
 `zonasi.db-wal` and `zonasi.db-shm` together; the main file alone is only as
 current as the last checkpoint.
 
+### Match prospects
+
+Most scraped Google places have no customer behind them, and a few of those are
+in fact existing customers listed under a different name.
+`npm run match:prospects` finds those and offers each to a person as a review
+candidate, using location and address as the evidence.
+
+**It reports by default, and `--apply` is what writes match rows.** Run it
+bare first and read the CSV. A report run is not entirely read-only: it still
+runs the schema migration and writes `data/match-prospects-<ISO timestamp>.csv`
+(always under `./data/` relative to the working directory, whatever `--db`
+says). What it never writes without `--apply` is a match row.
+
+```bash
+npm run match:prospects                  # report only
+npm run match:prospects -- --apply       # queue the candidates as review rows
+npm run match:prospects -- --db <path>   # operate on another database
+```
+
+**Nothing is auto-linked.** Every row `--apply` writes has
+`status = 'review'`; the decision is always a person's. Two reasons, both
+measured. The thresholds were calibrated against the 7 human-confirmed matches
+in this database, which is too thin a basis for a link nobody looks at. And
+distance and name can disagree: for `Yuli Kaca & Aluminium` the nearest
+customer, at 142 m, scores 0.00 on name, while `TOKO KACA YULI` at 896 m
+scores 0.80. Neither signal alone picks the right one.
+
+**A low name score is expected, not a bug.** In the queue you will see lines
+such as `PT.MEGA PACKINDO JAYA -> SEJAHTERA TRANSINDO ABADI` with `nama 0.00`
+and an address score between 0.50 and 1.00. That is the design. The 7
+confirmed matches have a median name score of 0.20, and four of the seven
+score exactly 0.00: one name is Google's shopfront label, the other an ERP or
+legal entity, and they routinely share no word at all while describing one
+building. So the gate is location and address; the name only ranks and
+contests. When reviewing, judge the address and the distance, not the name.
+
+**Resolving the queue.** Candidates wait in the map's review queue
+(**Perlu ditinjau**). Confirming one runs `confirmMatch`, which also copies the
+place's precise Google coordinates onto the customer, **unless** the customer's
+geocode is already `exact`. Customers that are `approximate` or
+`city_centroid` therefore improve one decision at a time, with no API call.
+
+**Ambiguous groups appear only in the CSV.** When one place has several
+plausible customers, or one customer several places, the command queues none
+of them. `matches.place_id` is a primary key, so a place can hold exactly one
+match row, and the queue cannot say "one of these three". The CSV lists every
+candidate of such a group, class `ambigu`, with its rivals; decide there, then
+link by hand.
+
+**Customers that cannot be placed.** A customer with neither a real kecamatan
+nor a kabupaten is skipped and counted in every run (`dilewati`). On the real
+database 5 of 729 customers were in that state, all null on both.
+
+**Guessed kecamatan.** 82 customers carry a kecamatan guessed by
+`geocode:missing --from-city`, marked `geocode_status = 'city_centroid'`. They
+are reached by a kabupaten gate instead, and their distance is reported as
+unknown (`tanpa-titik`, blank in the CSV) rather than as a misleading figure.
+
+**Tripwire.** If the queue would exceed 5% of the unmatched places, `--apply`
+refuses to write and names `--ignore-tripwire`. It guards against a scoring
+change that suddenly matches everything. The CSV has already been written by
+then; read it before overriding.
+
+**Measured on this database, not guarantees:** of 2114 unmatched prospects,
+18 were queued and 66 groups were ambiguous.
+
+**Trying it on a copy.** The database runs in WAL mode. Copy `zonasi.db`,
+`zonasi.db-wal` and `zonasi.db-shm` together; the main file alone is only as
+current as the last checkpoint.
+
 ## When the key is rejected
 
 Enabling billing is not enough — each API must be switched on individually for
