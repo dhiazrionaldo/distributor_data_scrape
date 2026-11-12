@@ -1,6 +1,8 @@
 import { createHmac } from 'node:crypto'
 import { describe, it, expect } from 'vitest'
-import { signSession, verifySession, MAX_AGE_SECONDS } from './token'
+import {
+  signSession, verifySession, shouldRenew, MAX_AGE_SECONDS, type SessionPayload,
+} from './token'
 
 const SECRET = 'test-secret'
 const NOW = 1_760_000_000_000
@@ -55,5 +57,31 @@ describe('signSession / verifySession', () => {
     expect(verifySession(signRawBody([1, 2]), SECRET, NOW)).toBeNull()
     expect(() => verifySession(signRawBody(null), SECRET, NOW)).not.toThrow()
     expect(verifySession(signRawBody(null), SECRET, NOW)).toBeNull()
+  })
+})
+
+describe('shouldRenew', () => {
+  const exp = (secondsLeft: number): SessionPayload => (
+    { sub: 'admin', exp: Math.floor(NOW / 1000) + secondsLeft }
+  )
+
+  it('does not renew a session that was just signed', () => {
+    // Re-signing on every request would put a Set-Cookie on every response
+    // and defeat the point of a stateless cookie.
+    expect(shouldRenew(exp(MAX_AGE_SECONDS), NOW)).toBe(false)
+  })
+
+  it('does not renew while more than half the window remains', () => {
+    expect(shouldRenew(exp(MAX_AGE_SECONDS / 2 + 1), NOW)).toBe(false)
+  })
+
+  it('renews once more than half the window has elapsed', () => {
+    // The whole point: an operator still working at hour 5 must not be
+    // bounced to the login form at hour 8.
+    expect(shouldRenew(exp(MAX_AGE_SECONDS / 2 - 1), NOW)).toBe(true)
+  })
+
+  it('renews a session that is nearly expired', () => {
+    expect(shouldRenew(exp(1), NOW)).toBe(true)
   })
 })

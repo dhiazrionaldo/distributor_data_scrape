@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { authSecret } from './session'
+import { authSecret, sessionCookieOptions, MAX_AGE_SECONDS } from './session'
 
 /**
  * `authSecret` is the only piece of `session.ts` that needs its own test
@@ -37,5 +37,69 @@ describe('authSecret', () => {
     vi.stubEnv('NODE_ENV', 'production')
     vi.stubEnv('AUTH_SECRET', 'a-real-production-secret')
     expect(authSecret()).toBe('a-real-production-secret')
+  })
+})
+
+/**
+ * These attributes are the difference between a login that sticks and one
+ * that silently does not: a `Secure` cookie is dropped outright by the
+ * browser over plain HTTP, so production behind a non-HTTPS reverse proxy
+ * would bounce every operator straight back to the login form. Pinned here so
+ * the login and the renewal path cannot drift apart on them either.
+ */
+describe('sessionCookieOptions', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('marks the cookie Secure in production', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('ALLOW_INSECURE_SESSION_COOKIE', '')
+    expect(sessionCookieOptions().secure).toBe(true)
+  })
+
+  it('leaves the cookie usable over plain HTTP in development', () => {
+    vi.stubEnv('NODE_ENV', 'development')
+    expect(sessionCookieOptions().secure).toBe(false)
+  })
+
+  it('keeps the cookie out of reach of client scripts, site-wide', () => {
+    expect(sessionCookieOptions()).toMatchObject({
+      httpOnly: true, sameSite: 'lax', path: '/', maxAge: MAX_AGE_SECONDS,
+    })
+  })
+})
+
+/**
+ * The escape hatch for an internal deploy served over plain HTTP, where a
+ * `Secure` cookie is dropped by the browser and the login silently never
+ * sticks. It has to be opt-in and explicit: the default must stay safe, and
+ * the only way to drop `Secure` is to say so in the environment.
+ */
+describe('sessionCookieOptions with ALLOW_INSECURE_SESSION_COOKIE', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('drops Secure in production when the deploy opts in with 1', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('ALLOW_INSECURE_SESSION_COOKIE', '1')
+    expect(sessionCookieOptions().secure).toBe(false)
+  })
+
+  it('accepts true as the opt-in, whatever the casing', () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('ALLOW_INSECURE_SESSION_COOKIE', 'TRUE')
+    expect(sessionCookieOptions().secure).toBe(false)
+  })
+
+  it('keeps Secure for a value that is not an opt-in', () => {
+    // `=false` and `=0` read as "no" to a human, and an env var that turned
+    // them into "yes" would strip Secure from a deploy that asked for it.
+    vi.stubEnv('NODE_ENV', 'production')
+    for (const value of ['false', '0', 'no', 'maybe', ' ']) {
+      vi.stubEnv('ALLOW_INSECURE_SESSION_COOKIE', value)
+      expect(sessionCookieOptions().secure).toBe(true)
+    }
   })
 })

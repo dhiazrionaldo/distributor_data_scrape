@@ -5,7 +5,9 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { timingSafeEqual } from 'node:crypto'
 import { SESSION_COOKIE, MAX_AGE_SECONDS, signSession } from '@/lib/zonasi/auth/token'
-import { authSecret, adminUser, adminPassword, requireSession } from '@/lib/zonasi/auth/session'
+import {
+  authSecret, adminUser, adminPassword, requireSession, sessionCookieOptions,
+} from '@/lib/zonasi/auth/session'
 import { newAttemptState, allowAttempt } from '@/lib/zonasi/auth/throttle'
 import { clientKey } from '@/lib/zonasi/analis/guard'
 import { getDb } from '@/lib/zonasi/db/connection'
@@ -59,13 +61,9 @@ export async function login(_prev: LoginState, form: FormData): Promise<LoginSta
   )
 
   const store = await cookies()
-  store.set(SESSION_COOKIE, token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    path: '/',
-    secure: process.env.NODE_ENV === 'production',
-    maxAge: MAX_AGE_SECONDS,
-  })
+  // Shared with the renewal in `getSession`: if these two ever disagreed on
+  // `path` or `secure`, a renewal would quietly shadow or drop the login.
+  store.set(SESSION_COOKIE, token, sessionCookieOptions())
 
   redirect('/manage/customers')
 }

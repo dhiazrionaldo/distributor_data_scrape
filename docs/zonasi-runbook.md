@@ -23,7 +23,8 @@ the key silently never reaches the script.
 | `GOOGLE_MAPS_API_KEY` | Places + Geocoding. Without it the app serves cached data and refresh is disabled. |
 | `CRON_SECRET` | Shared secret for `POST /api/scrape`. When set, every call must send `Authorization: Bearer <value>`. |
 | `PLACES_USD_PER_1000` | Optional. Price used for the dry-run cost estimate. Defaults to 32. **Verify against current Google pricing** — this is not fetched. |
-| `AUTH_SECRET` | Signs the `/manage` session cookie. **Required in production** — the app throws on the first request without it, since without a unique value session cookies are forgeable across deployments. Optional in development, where a hardcoded fallback is used instead. |
+| `AUTH_SECRET` | Signs the `/manage` session cookie. **Required in production** — the app throws on the first request without it, since without a unique value session cookies are forgeable across deployments. Generate it once and **keep the same value across releases**: a new secret invalidates every cookie already issued, logging everyone out on deploy. Optional in development, where a hardcoded fallback is used instead. |
+| `ALLOW_INSECURE_SESSION_COOKIE` | Set to `1` **only** when `/manage` is served over plain `http://`. The session cookie then drops its `Secure` attribute, which browsers refuse to store over HTTP — without this, login on an HTTP deploy appears to succeed and bounces straight back to the form. The cost is real: the session cookie and the password that earned it travel in the clear. Only `1` and `true` count as an opt-in. |
 | `ADMIN_USER` | `/manage` login username. Defaults to `admin` when unset. |
 | `ADMIN_PASSWORD` | `/manage` login password. Defaults to `123` when unset. |
 | `ANTHROPIC_API_KEY` | Powers the Analis Pasar chat (`claude-haiku-4-5`). Unset, `/api/analis` refuses with a 503 and the rest of the app is unaffected. |
@@ -47,6 +48,36 @@ Haiku 4.5's 4096-token caching minimum.
 `/manage` is the admin area for editing pelanggan and prospek records behind a
 login form — everything under the public map at `/` stays open with no
 credentials required.
+
+### Login sessions
+
+The session is one signed cookie (`zonasi_session`), not a server-side table:
+`base64url({ sub, exp })` plus an HMAC-SHA256 of that body under `AUTH_SECRET`.
+Nothing is stored, so restarting the app or replacing `data/zonasi.db` never
+logs anyone out.
+
+The window is 8 hours of **inactivity**. Every signed-in request that goes
+through `getSession` renews the cookie once it is past half the window, so an
+operator who keeps working is never interrupted; one who walks away for 8 hours
+logs in again. Renewal is skipped while a page renders — Next only permits
+`Set-Cookie` from a Server Function or a Route Handler — and picked up by the
+next action or review-queue POST.
+
+Three things end a session early, in the order worth checking when someone is
+asked to log in again unexpectedly:
+
+1. **`AUTH_SECRET` changed.** Every existing cookie fails its signature check.
+   The usual cause is regenerating the secret during a release instead of
+   carrying `.env` over.
+2. **The cookie was never stored.** Production sets `Secure`, which browsers
+   refuse over plain HTTP (`localhost` excepted), so login appears to succeed
+   and bounces straight back to the form. DevTools → Application → Cookies
+   tells this apart from the other two: no `zonasi_session` at all after a
+   successful login means this one. The fix that keeps the session off the wire
+   is HTTPS at a reverse proxy. An internal deploy with no certificate can
+   instead set `ALLOW_INSECURE_SESSION_COOKIE=1`, accepting that the cookie and
+   the password are then readable by anyone who can watch the network.
+3. **8 idle hours passed.** Expected behaviour, not a fault.
 
 ## First run
 

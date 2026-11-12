@@ -9,7 +9,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 export const SESSION_COOKIE = 'zonasi_session'
-/** One working day. */
+/** One working day of inactivity — `shouldRenew` keeps an active session alive. */
 export const MAX_AGE_SECONDS = 8 * 60 * 60
 
 export interface SessionPayload {
@@ -19,6 +19,29 @@ export interface SessionPayload {
 
 function hmac(payload: string, secret: string): string {
   return createHmac('sha256', secret).update(payload).digest('base64url')
+}
+
+/**
+ * Half the window. Renewing earlier than this would put a `Set-Cookie` on
+ * nearly every response for no gain; renewing later would leave too little
+ * slack for a session to survive a quiet afternoon.
+ */
+export const RENEW_AFTER_SECONDS = MAX_AGE_SECONDS / 2
+
+/**
+ * Whether this session is close enough to its expiry to be re-signed.
+ *
+ * `exp` is fixed at login and nothing used to move it, so the window was an
+ * absolute deadline: an operator who logged in at 08:00 was thrown back to
+ * the login form at 16:00 mid-edit, with no warning and no saved work. Making
+ * it slide turns those eight hours into an idle timeout instead, which is
+ * what "one working day" was always meant to be.
+ *
+ * Pure and clock-as-parameter for the reason the rest of this file is: the
+ * decision is testable without cookies or fake timers.
+ */
+export function shouldRenew(payload: SessionPayload, nowMs: number): boolean {
+  return payload.exp - nowMs / 1000 < RENEW_AFTER_SECONDS
 }
 
 export function signSession(payload: SessionPayload, secret: string): string {
