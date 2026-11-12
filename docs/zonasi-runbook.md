@@ -385,9 +385,9 @@ row survive only in `data/match-prospects-<timestamp>.csv`. Keep those files.
 **Resolving the queue.** Candidates are `matches` rows with
 `status = 'review'`, and wait in the review queue in the left rail on the map.
 Both verdicts go through `/api/match`, which accepts `confirmed` and
-`rejected`; only a rejection requires a reason. Confirming runs `confirmMatch`. Confirming also copies the place's precise Google
-coordinates onto the customer, **unless** the customer's
-geocode is already `exact`. Customers that are `approximate` or
+`rejected`; only a rejection requires a reason. Confirming runs
+`confirmMatch`, which also copies the place's precise Google coordinates onto
+the customer **unless** the customer's geocode is already `exact`. Customers that are `approximate` or
 `city_centroid` therefore improve one decision at a time, with no API call.
 
 **Take care with `tanpa-titik` rows.** These are the kabupaten-gate
@@ -402,11 +402,20 @@ distance to the kabupaten centre. It looks precise and says nothing about the
 shop, so do not trust it.
 
 **Ambiguous groups appear only in the CSV.** When one place has several
-plausible customers, or one customer several places, the command queues none
-of them. `matches.place_id` is a primary key, so a place can hold exactly one
-match row, and the queue cannot say "one of these three". The CSV lists every
-candidate of such a group, class `ambigu`, with its rivals; decide there, then
-link by hand.
+plausible customers, when one customer fits several places, or when the
+customer already holds a match row from an earlier run or from the visit
+importer, the command queues none of them. `matches.place_id` is a primary
+key, so a place can hold exactly one match row, and the queue cannot say "one
+of these three". The CSV lists every candidate of such a group, class
+`ambigu`, with its rivals; decide there, then link by hand.
+
+That third case is the common one, and the `saingan` column is what makes it
+readable: it names the place that already speaks for that customer. Usually
+the existing link is the right one and the candidate is noise. Sometimes it
+is the reverse, which is why these rows are reported rather than dropped — on
+the run that introduced the check, `TOKO QN` (MT250199) was linked to
+`Rukun59 Jaya` at a score of 0.17 while the candidate `Toko QN Kaca` sat 18 m
+away with a name score of 0.94.
 
 **Customers that cannot be placed.** A customer with neither a real kecamatan
 nor a kabupaten is skipped and counted in every run (`dilewati`). On the real
