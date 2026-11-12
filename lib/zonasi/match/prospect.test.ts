@@ -1,0 +1,237 @@
+import { describe, it, expect } from 'vitest'
+import { buildIdf } from './nameScore'
+import {
+  findProspectCandidates, PROSPECT_MAX_METRES, PROSPECT_CONTEST_METRES,
+} from './prospect'
+import type { CustomerRow, PlaceRow } from '@/lib/zonasi/db/repository'
+
+const KEC = '3174031'
+const KAB = '3174'
+
+/** Metres-to-degrees at this latitude, close enough to place a fixture. */
+const M = 1 / 110574
+
+function place(over: Partial<PlaceRow> & { placeId: string; name: string }): PlaceRow {
+  return {
+    id: 1, nameNorm: over.name.toUpperCase(), address: null, city: 'JAKARTA',
+    provinceCode: 'dki-jakarta', lat: -6.2, lng: 106.8, phone: null, website: null,
+    rating: null, ratingCount: null, rawTypes: '[]', kind: 'unknown',
+    firstSeenAt: 'now', lastSeenAt: 'now', kabCode: KAB, kecCode: KEC, located: 'exact',
+    ...over,
+  } as PlaceRow
+}
+
+function customer(over: Partial<CustomerRow> & { code: string; name: string }): CustomerRow {
+  return {
+    id: Number(String(over.code).replace(/\D/g, '')) || 1,
+    title: null, nameNorm: over.name.toUpperCase(),
+    addr1: null, addr2: null, addr3: null, city: 'JAKARTA',
+    provinceCode: 'dki-jakarta', postal: null, phone: null,
+    lat: -6.2, lng: 106.8, geocodeStatus: 'exact',
+    kabCode: KAB, kecCode: KEC, located: 'exact',
+    ...over,
+  } as CustomerRow
+}
+
+/** Boilerplate-heavy, in the proportions the real 3014-name corpus has. */
+function idf() {
+  const names = [
+    'Toko QN Kaca', 'TOKO QN', 'Yuli Kaca & Aluminium', 'TOKO KACA YULI',
+    'Mitra Mandiri', 'Toko Kaca & Aluminium Cahaya', 'Toko Kaca Cahaya',
+    'Sultan Kaca', 'Toko Kaca Sinar Dunia', 'ISKANDAR ALI',
+  ]
+  for (let i = 0; i < 120; i++) names.push(`TOKO KACA ALUMINIUM DAN JAYA FILL${i}`)
+  return buildIdf(names)
+}
+
+const none = new Set<string>()
+
+describe('findProspectCandidates', () => {
+  it('queues a pair that agrees on name, address and location', () => {
+    // Measured: Toko QN Kaca / TOKO QN, 18 m apart, address 1.00, name 0.94.
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-qn', name: 'Toko QN Kaca', address: 'JL. KEBON JERUK NO.5' })],
+      [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. KEBON JERUK NO.5', lat: -6.2 + 18 * M })],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(1)
+    expect(r.queued[0].customerCode).toBe('MT250199')
+    expect(r.ambiguous).toHaveLength(0)
+  })
+
+  it('queues a pair whose names share nothing at all', () => {
+    // Five of the seven human-confirmed matches score below 0.45 on name, so a
+    // name floor would reject decisions a person already made. This is the
+    // assertion that keeps the name out of the gate.
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-murah', name: 'TOKO KACA MURAH', address: 'JL. RAYA CEGER NO.64' })],
+      [customer({ code: 'MT250367', name: 'Jaya Mandiri Glass', addr1: 'JL. RAYA CEGER NO.64', lat: -6.2 + 10 * M })],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(1)
+    expect(r.queued[0].nameScore).toBeLessThan(0.45)
+  })
+
+  it('rejects a pair that is too far apart however well the address reads', () => {
+    // Measured: Toko Kaca Sinar Dunia / ISKANDAR ALI, 1125 m, address 0.50.
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-dunia', name: 'Toko Kaca Sinar Dunia', address: 'JL. MERDEKA RAYA' })],
+      [customer({ code: '1103295', name: 'ISKANDAR ALI', addr1: 'JL. MERDEKA RAYA', lat: -6.2 + 1125 * M })],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(0)
+    expect(r.ambiguous).toHaveLength(0)
+  })
+
+  it('contests a near winner when a better-named rival sits outside the ceiling', () => {
+    // THE case this rule exists for. Measured: distance picks Mitra Mandiri at
+    // 142 m with name 0.00, while TOKO KACA YULI at 896 m scores 0.80. 1:1
+    // unambiguity does not catch it, because 896 m is outside the 250 m
+    // acceptance ceiling and so TOKO KACA YULI is never a candidate.
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-yuli', name: 'Yuli Kaca & Aluminium', address: 'JL. PASAR MINGGU' })],
+      [
+        customer({ code: 'MT260083', name: 'Mitra Mandiri', addr1: 'JL. PASAR MINGGU', lat: -6.2 + 142 * M }),
+        customer({ code: 'MT250352', name: 'TOKO KACA YULI', addr1: 'JL. PASAR MINGGU', lat: -6.2 + 896 * M }),
+      ],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(0)
+    expect(r.ambiguous).toHaveLength(1)
+    expect(r.ambiguous[0].reason).toBe('rival')
+    // Every candidate is carried, so the CSV can show the person both options.
+    expect(r.ambiguous[0].candidates.map((c) => c.customerCode).sort())
+      .toEqual(['MT250352', 'MT260083'])
+    // The better-named one sorts first.
+    expect(r.ambiguous[0].candidates[0].customerCode).toBe('MT250352')
+  })
+
+  it('contests the second measured case of the same shape', () => {
+    // Found only once rule 5 was measured: distance picks Sultan Kaca at 160 m
+    // (name 0.04) while Toko Kaca Cahaya at 638 m scores 0.85.
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-cahaya', name: 'Toko Kaca & Aluminium Cahaya', address: 'JL. CILEDUG RAYA' })],
+      [
+        customer({ code: 'MT260037', name: 'Sultan Kaca', addr1: 'JL. CILEDUG RAYA', lat: -6.2 + 160 * M }),
+        customer({ code: 'MT250351', name: 'Toko Kaca Cahaya', addr1: 'JL. CILEDUG RAYA', lat: -6.2 + 638 * M }),
+      ],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(0)
+    expect(r.ambiguous[0].reason).toBe('rival')
+  })
+
+  it('does not contest a rival beyond the contest radius', () => {
+    const far = PROSPECT_CONTEST_METRES + 100
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-far', name: 'Yuli Kaca & Aluminium', address: 'JL. PASAR MINGGU' })],
+      [
+        customer({ code: 'MT260083', name: 'Mitra Mandiri', addr1: 'JL. PASAR MINGGU', lat: -6.2 + 100 * M }),
+        customer({ code: 'MT250352', name: 'TOKO KACA YULI', addr1: 'JL. PASAR MINGGU', lat: -6.2 + far * M }),
+      ],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(1)
+    expect(r.queued[0].customerCode).toBe('MT260083')
+  })
+
+  it('calls a place with two candidates inside the ceiling ambiguous', () => {
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-two', name: 'Distributor kaca', address: 'JL. SATU' })],
+      [
+        customer({ code: 'MT250304', name: 'Berlian Kaca Tunggal', addr1: 'JL. SATU', lat: -6.2 + 52 * M }),
+        customer({ code: 'MT250257', name: 'Glass World', addr1: 'JL. SATU', lat: -6.2 + 44 * M }),
+      ],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(0)
+    expect(r.ambiguous[0].reason).toBe('multiple')
+  })
+
+  it('refuses a customer that two different places both claim', () => {
+    const r = findProspectCandidates(
+      [
+        place({ placeId: 'p-a', name: 'Toko Kaca A', address: 'JL. SATU' }),
+        place({ placeId: 'p-b', name: 'Toko Kaca B', address: 'JL. SATU' }),
+      ],
+      [customer({ code: 'MT250001', name: 'Kaca Bersama', addr1: 'JL. SATU', lat: -6.2 + 20 * M })],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(0)
+    expect(r.ambiguous).toHaveLength(2)
+    expect(r.ambiguous.every((g) => g.reason === 'customer-claimed')).toBe(true)
+  })
+
+  it('never gates on a customer whose kecamatan is a guess', () => {
+    // 82 customers carry a kabupaten-centre placement. Their kecamatan is an
+    // artefact every row in that kabupaten shares, so it must not act as a gate.
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-g', name: 'Toko Kaca Guess', address: 'JL. SATU' })],
+      [customer({
+        code: 'MT250005', name: 'Toko Kaca Guess', addr1: 'JL. SATU',
+        lat: -6.2 + 10 * M, geocodeStatus: 'city_centroid',
+      })],
+      idf(), none,
+    )
+    // Reachable only by the kabupaten gate, and marked as such.
+    expect(r.queued).toHaveLength(1)
+    expect(r.queued[0].gate).toBe('kabupaten')
+  })
+
+  it('skips a customer no gate can reach', () => {
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-x', name: 'Toko Kaca X', address: 'JL. SATU' })],
+      [customer({ code: 'MT250092', name: 'Toko Kaca X', addr1: 'JL. SATU', kecCode: null, kabCode: null })],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(0)
+    expect(r.skippedCustomers).toBe(1)
+  })
+
+  it('leaves a place that already has a match alone', () => {
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-done', name: 'Toko QN Kaca', address: 'JL. SATU' })],
+      [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. SATU', lat: -6.2 + 18 * M })],
+      idf(), new Set(['p-done']),
+    )
+    expect(r.queued).toHaveLength(0)
+    expect(r.ambiguous).toHaveLength(0)
+  })
+
+  it('requires the address to corroborate', () => {
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-noaddr', name: 'Toko QN Kaca', address: 'JL. BERBEDA SEKALI' })],
+      [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. LAIN LAGI', lat: -6.2 + 5 * M })],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(0)
+  })
+
+  it('sorts the queue by name score, strongest evidence first', () => {
+    const r = findProspectCandidates(
+      [
+        place({ placeId: 'p-1', name: 'TOKO KACA MURAH', address: 'JL. SATU' }),
+        place({ placeId: 'p-2', name: 'Toko QN Kaca', address: 'JL. DUA' }),
+      ],
+      [
+        customer({ code: 'MT250367', name: 'Jaya Mandiri Glass', addr1: 'JL. SATU', lat: -6.2 + 10 * M }),
+        customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. DUA', lat: -6.2 + 18 * M }),
+      ],
+      idf(), none,
+    )
+    expect(r.queued).toHaveLength(2)
+    expect(r.queued[0].customerCode).toBe('MT250199')
+    expect(r.queued[0].nameScore).toBeGreaterThan(r.queued[1].nameScore)
+  })
+
+  it('accepts a pair just inside the acceptance ceiling', () => {
+    // A metre inside: M and metresBetween do not round-trip exactly, so placing
+    // it at the ceiling itself can land at 250.01 m.
+    const at = findProspectCandidates(
+      [place({ placeId: 'p-at', name: 'Toko QN Kaca', address: 'JL. SATU' })],
+      [customer({ code: 'MT250199', name: 'TOKO QN', addr1: 'JL. SATU', lat: -6.2 + (PROSPECT_MAX_METRES - 1) * M })],
+      idf(), none,
+    )
+    expect(at.queued).toHaveLength(1)
+  })
+})

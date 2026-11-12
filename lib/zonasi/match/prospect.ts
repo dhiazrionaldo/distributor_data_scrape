@@ -1,0 +1,189 @@
+/**
+ * Which scraped Google prospects might be customers already on the books.
+ *
+ * The weighting here is the inverse of `./duplicates.ts`, and the inversion is
+ * the point. In dedupe both rows describe one shop from the same kind of
+ * source, so their names resemble each other and the address corroborates.
+ * Here one name is Google's shopfront label and the other an ERP or legal
+ * entity; the seven human-confirmed matches in this database score a median of
+ * 0.20 on name, and five of the seven fall below the 0.45 floor dedupe uses. So
+ * location and address are the evidence, and the name only sorts and contests.
+ *
+ * Pure: it is handed rows and a corpus and returns groups. Reading the database
+ * is `scripts/match-prospects.ts`, and nothing here writes anything.
+ */
+import { metresBetween } from './link'
+import { nameScore, addressScore, type Idf } from './nameScore'
+import { customerAddress } from './duplicates'
+import type { CustomerRow, PlaceRow } from '@/lib/zonasi/db/repository'
+
+/** Address containment at or above this corroborates a pair. */
+export const PROSPECT_ADDRESS_FLOOR = 0.5
+
+/** A candidate must be this close. The confirmed matches sit at 0-110 m. */
+export const PROSPECT_MAX_METRES = 250
+
+/**
+ * Ambiguity is detected over a wider radius than candidates are accepted over.
+ *
+ * Without this, a nearer wrong answer always looks unrivalled: `TOKO KACA YULI`
+ * is 896 m from the `Yuli Kaca & Aluminium` listing, outside the acceptance
+ * ceiling, so 1:1 unambiguity sees nothing wrong with linking that listing to
+ * `Mitra Mandiri` 142 m away on a name score of 0.00.
+ */
+export const PROSPECT_CONTEST_METRES = 2000
+
+export type ProspectGate = 'kecamatan' | 'kabupaten'
+
+export interface ProspectCandidate {
+  placeId: string
+  placeName: string
+  customerCode: string
+  customerName: string
+  nameScore: number
+  addressScore: number
+  metres: number | null
+  gate: ProspectGate
+}
+
+export interface ProspectGroup {
+  placeId: string
+  placeName: string
+  /** Every candidate, best name first, so a report can show the alternatives. */
+  candidates: ProspectCandidate[]
+  reason: 'multiple' | 'rival' | 'customer-claimed'
+}
+
+export interface ProspectResult {
+  /** Unambiguous, uncontested, ready to write as a `review` row. */
+  queued: ProspectCandidate[]
+  /** Reported with every alternative; never written, because a place can hold one match row. */
+  ambiguous: ProspectGroup[]
+  /** Customers no gate can reach: no real kecamatan and no kabupaten either. */
+  skippedCustomers: number
+}
+
+function metresApart(p: PlaceRow, c: CustomerRow): number | null {
+  if (c.lat == null || c.lng == null) return null
+  return metresBetween(p.lat, p.lng, c.lat, c.lng)
+}
+
+function byName(a: ProspectCandidate, b: ProspectCandidate): number {
+  return b.nameScore - a.nameScore
+}
+
+/**
+ * Candidate prospect-to-customer pairs, as three groups.
+ *
+ * The kecamatan gate is the correctness rule, for the reason sub-project 1
+ * measured: a province gate yields 117 candidates of which 83 are same-name
+ * different-place at multi-kilometre distances, because generic trade names
+ * repeat across a province. A customer placed at a kabupaten centre
+ * (`geocode_status === 'city_centroid'`) has a kecamatan every row in that
+ * kabupaten shares, so it cannot gate; those fall back to the kabupaten they
+ * genuinely belong to, and their candidates are marked `'kabupaten'`.
+ */
+export function findProspectCandidates(
+  places: readonly PlaceRow[],
+  customers: readonly CustomerRow[],
+  idf: Idf,
+  alreadyMatched: ReadonlySet<string>,
+): ProspectResult {
+  const byKec = new Map<string, CustomerRow[]>()
+  const byKab = new Map<string, CustomerRow[]>()
+  let skippedCustomers = 0
+
+  for (const c of customers) {
+    const realKec = Boolean(c.kecCode) && c.geocodeStatus !== 'city_centroid'
+    if (realKec) {
+      const k = String(c.kecCode)
+      byKec.set(k, [...(byKec.get(k) ?? []), c])
+    } else if (c.kabCode) {
+      const k = String(c.kabCode)
+      byKab.set(k, [...(byKab.get(k) ?? []), c])
+    } else {
+      skippedCustomers++
+    }
+  }
+
+  const candidate = (
+    p: PlaceRow, c: CustomerRow, address: number, gate: ProspectGate,
+  ): ProspectCandidate => ({
+    placeId: p.placeId, placeName: p.name,
+    customerCode: c.code, customerName: c.name,
+    nameScore: nameScore(p.nameNorm, c.nameNorm, idf),
+    addressScore: address, metres: metresApart(p, c), gate,
+  })
+
+  // First pass: per place, decide accepted-or-ambiguous without yet knowing
+  // whether another place claims the same customer.
+  const accepted: ProspectCandidate[] = []
+  const groups: ProspectGroup[] = []
+
+  for (const p of places) {
+    if (alreadyMatched.has(p.placeId)) continue
+
+    const near: ProspectCandidate[] = []
+    const contest: ProspectCandidate[] = []
+
+    for (const c of byKec.get(String(p.kecCode)) ?? []) {
+      const address = addressScore(p.address, customerAddress(c))
+      if (address === null || address < PROSPECT_ADDRESS_FLOOR) continue
+      const m = metresApart(p, c)
+      if (m === null) continue
+      const cand = candidate(p, c, address, 'kecamatan')
+      if (m <= PROSPECT_MAX_METRES) near.push(cand)
+      if (m <= PROSPECT_CONTEST_METRES) contest.push(cand)
+    }
+
+    // The kabupaten gate only runs when the kecamatan gate found nothing:
+    // a real kecamatan is stronger evidence and should not be diluted.
+    if (near.length === 0) {
+      for (const c of byKab.get(String(p.kabCode)) ?? []) {
+        const address = addressScore(p.address, customerAddress(c))
+        if (address === null || address < PROSPECT_ADDRESS_FLOOR) continue
+        near.push(candidate(p, c, address, 'kabupaten'))
+      }
+    }
+
+    if (near.length === 0) continue
+    if (near.length > 1) {
+      groups.push({
+        placeId: p.placeId, placeName: p.name,
+        candidates: [...near].sort(byName), reason: 'multiple',
+      })
+      continue
+    }
+
+    const winner = near[0]
+    const rivals = contest.filter(
+      (r) => r.customerCode !== winner.customerCode && r.nameScore > winner.nameScore,
+    )
+    if (rivals.length > 0) {
+      groups.push({
+        placeId: p.placeId, placeName: p.name,
+        candidates: [winner, ...rivals].sort(byName), reason: 'rival',
+      })
+      continue
+    }
+    accepted.push(winner)
+  }
+
+  // Second pass: a customer two places both claim cannot be linked to either
+  // from here, because only one of them can be that business.
+  const claims = new Map<string, number>()
+  for (const a of accepted) claims.set(a.customerCode, (claims.get(a.customerCode) ?? 0) + 1)
+
+  const queued: ProspectCandidate[] = []
+  for (const a of accepted) {
+    if (claims.get(a.customerCode) === 1) queued.push(a)
+    else {
+      groups.push({
+        placeId: a.placeId, placeName: a.placeName,
+        candidates: [a], reason: 'customer-claimed',
+      })
+    }
+  }
+
+  return { queued: queued.sort(byName), ambiguous: groups, skippedCustomers }
+}
