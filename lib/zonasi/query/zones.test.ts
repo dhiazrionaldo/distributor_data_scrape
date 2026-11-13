@@ -449,3 +449,78 @@ describe('marker origin, state and distance', () => {
     expect(payload.reviewCount).toBe(1)
   })
 })
+
+/**
+ * One business, several Google listings.
+ *
+ * `matches.place_id` is the primary key, so one customer can hold any number
+ * of match rows, and the live database has two that do: 1102465 with two
+ * listings and 1100239 with three. Every one of those places becomes its own
+ * `kind: 'customer'` marker, so the customer is counted once per listing in
+ * the area card it sits in — +1 in Sulawesi Tengah and +2 in Kalimantan
+ * Selatan. `buildZonesPayload` already says it means not to draw a customer
+ * twice; that guard only stops the customer ROW being added beside a place.
+ */
+describe('a customer several places link to', () => {
+  const linkTwo = () => {
+    upsertCustomers(db, [cust('C1')])
+    addPlaces(['p1', 'p2'])
+    const id = listCustomers(db)[0].id
+    putMatch(db, { placeId: 'p1', customerId: id, score: 0.9, status: 'auto' })
+    putMatch(db, { placeId: 'p2', customerId: id, score: 0.9, status: 'auto' })
+  }
+
+  it('counts the customer once in the area card', () => {
+    linkTwo()
+    const p = buildZonesPayload(db)
+    expect(p.provinces.find((x) => x.code === JKT)!.customers).toBe(1)
+  })
+
+  it('never lets one customer code hold more than one customer marker', () => {
+    linkTwo()
+    const codes = buildZonesPayload(db).markers
+      .filter((m) => m.kind === 'customer')
+      .map((m) => m.customerCode)
+    expect(codes).toEqual(['C1'])
+  })
+
+  // The second listing is still a real place. It must not quietly become a
+  // prospect either: it is the same business, already on the books.
+  it('does not turn the surplus listing into a prospect', () => {
+    linkTwo()
+    const p = buildZonesPayload(db)
+    expect(p.provinces.find((x) => x.code === JKT)!.prospects).toBe(0)
+  })
+})
+
+/**
+ * Which of a customer's listings survives the de-duplication.
+ *
+ * The review queue on the map is `markers.filter((m) => m.needsReview)`, so a
+ * listing that is dropped takes its pending decision with it. Keeping the
+ * undecided one costs nothing — the counts are identical either way, since
+ * only one marker is drawn regardless — and it is the difference between a
+ * human seeing the match to rule on and never being shown it.
+ */
+describe('de-duplicating a customer with a listing still under review', () => {
+  const linkDecidedThenReview = () => {
+    upsertCustomers(db, [cust('C1')])
+    addPlaces(['p1', 'p2'])
+    const id = listCustomers(db)[0].id
+    putMatch(db, { placeId: 'p1', customerId: id, score: 0.9, status: 'auto' })
+    putMatch(db, { placeId: 'p2', customerId: id, score: 0.7, status: 'review' })
+  }
+
+  it('still draws the customer exactly once', () => {
+    linkDecidedThenReview()
+    const cust = buildZonesPayload(db).markers.filter((m) => m.kind === 'customer')
+    expect(cust).toHaveLength(1)
+  })
+
+  it('keeps the listing awaiting a verdict rather than the settled one', () => {
+    linkDecidedThenReview()
+    const p = buildZonesPayload(db)
+    expect(p.markers.filter((m) => m.needsReview)).toHaveLength(1)
+    expect(p.reviewCount).toBe(1)
+  })
+})

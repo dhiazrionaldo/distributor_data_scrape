@@ -39,6 +39,30 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
   const coveredCustomers = new Set<number>()
   let reviewCount = 0
 
+  /**
+   * Which listing stands for a customer that several places link to.
+   *
+   * `matches.place_id` is the primary key, so one customer can hold any number
+   * of match rows — the live database has one with two listings and one with
+   * three. Drawing each would count that customer once per listing in every
+   * total derived from `markers`.
+   *
+   * A listing still awaiting a verdict wins over a settled one. The review
+   * queue is `markers.filter(needsReview)`, so the listing that is dropped
+   * takes its pending decision with it; the counts are the same either way,
+   * because only one marker is drawn regardless.
+   */
+  const representative = new Map<number, string>()
+  for (const p of places) {
+    const m = byPlace.get(p.placeId)
+    if (!m || m.customerId === null) continue
+    if (!isCustomerState(markerStateOf(m, (id) => customerById.has(id)))) continue
+    const held = representative.get(m.customerId)
+    if (held === undefined || (m.status === 'review' && byPlace.get(held)?.status !== 'review')) {
+      representative.set(m.customerId, p.placeId)
+    }
+  }
+
   for (const p of places) {
     const m = byPlace.get(p.placeId)
     const state = markerStateOf(m, (id) => customerById.has(id))
@@ -52,6 +76,11 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
     const linked = isCustomerState(state) && m?.customerId != null
       ? customerById.get(m.customerId) ?? null
       : null
+
+    // Not the listing chosen to stand for this customer. Dropped here, before
+    // the marker exists, for the reason given above: that is what keeps the
+    // area cards, the list tabs and the whitespace count agreeing.
+    if (linked && representative.get(linked.id) !== p.placeId) continue
 
     if (state === 'customer-review') reviewCount++
 
