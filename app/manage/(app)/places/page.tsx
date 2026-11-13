@@ -1,6 +1,6 @@
 import { CircleHelp, Crosshair, EyeOff, Sparkles, Store, UserCheck, UserX } from 'lucide-react'
 import { getDb } from '@/lib/zonasi/db/connection'
-import { listCustomers, listMatches, listPlaces, latestVisitRulings } from '@/lib/zonasi/db/repository'
+import { listCustomers, listMatches, listPlaces, latestVisitRulings, listPlaceScores } from '@/lib/zonasi/db/repository'
 import { readPlaceEdits } from '@/lib/zonasi/db/overlay'
 import { filterRows, paginate, PER_PAGE } from '@/lib/zonasi/manage/query'
 import { markerStateOf } from '@/lib/zonasi/matchState'
@@ -29,6 +29,9 @@ export default async function PlacesPage({
   const edits = readPlaceEdits(db)
   const matchByPlace = new Map(listMatches(db).map((m) => [m.placeId, m]))
   const rulings = latestVisitRulings(db)
+  // The scorer's trade is half the prospect rule; without it this screen would
+  // count prospects the map does not draw.
+  const scores = listPlaceScores(db)
   const customers = listCustomers(db)
   const customerName = new Map(customers.map((c) => [c.id, c.name]))
   const customerIds = new Set(customers.map((c) => c.id))
@@ -49,10 +52,10 @@ export default async function PlacesPage({
     .filter((p) => !kind || p.kind === kind)
   const stateOf = (p: { placeId: string }) =>
     markerStateOf(matchByPlace.get(p.placeId), (id) => customerIds.has(id))
-  const s = summarizePlaces(scoped, matchByPlace, customerIds, rulings)
+  const s = summarizePlaces(scoped, matchByPlace, customerIds, rulings, scores)
   const v = summarizeVisits(scoped, rulings, stateOf)
   const page = paginate(
-    filterByVerdict(filterPlaces(scoped, tag, matchByPlace, customerIds, rulings), kelayakan, rulings, stateOf),
+    filterByVerdict(filterPlaces(scoped, tag, matchByPlace, customerIds, rulings, scores), kelayakan, rulings, stateOf),
     Number(sp.page ?? 1),
     PER_PAGE,
   )

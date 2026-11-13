@@ -17,6 +17,7 @@
 import { isCustomerState, type MarkerState } from './matchState'
 import { hiddenFromMap, type VisitVerdict } from './visit/verdict'
 import type { PlaceKind } from './types'
+import type { BusinessType } from './score/contract'
 
 /**
  * The trades this business sells sheet glass to.
@@ -31,16 +32,29 @@ export const SELLS_TO: ReadonlySet<PlaceKind> = new Set<PlaceKind>(['distributor
 /**
  * Whether a scraped place is a prospect worth showing and counting.
  *
- * Three ways to fail, in the order they matter: it is already a customer, a
- * person has ruled it not worth visiting, or its trade is not one this
- * business sells to.
+ * Four ways to fail, in the order they matter: it is already a customer, a
+ * person has ruled it not worth visiting, the scorer read it as a retail
+ * glass shop, or the trade the scrape filed it under is not one this business
+ * sells to.
+ *
+ * Two trade signals, because they are different evidence. `kind` is only which
+ * search query found the shop; `businessType` is the scorer reading its name,
+ * its Google categories and its review count, and it is the label every row on
+ * the map displays. Either one saying "retail" is enough to drop the shop —
+ * neither is trusted to rescue what the other rejected, so a shop scraped as
+ * retail stays out even when the scorer disagrees.
+ *
+ * A shop with no score yet is kept. Nothing should disappear for want of a
+ * judgement that has not been made.
  */
 export function isProspectOnMap(
   kind: PlaceKind,
   state: MarkerState,
   verdict: VisitVerdict | null,
+  businessType: BusinessType | null,
 ): boolean {
   if (isCustomerState(state)) return false
   if (hiddenFromMap(state, verdict)) return false
+  if (businessType === 'retail') return false
   return SELLS_TO.has(kind)
 }

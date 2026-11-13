@@ -13,6 +13,7 @@ import {
 import { isManual } from './records'
 import { hiddenFromMap, type VisitVerdict } from '@/lib/zonasi/visit/verdict'
 import { isProspectOnMap } from '@/lib/zonasi/mapProspect'
+import type { BusinessType } from '@/lib/zonasi/score/contract'
 
 export type LocationState = 'exact' | 'approximate' | 'city' | 'missing'
 
@@ -118,7 +119,7 @@ type SummarizablePlace = { placeId: string; kind: PlaceKind }
 
 export function summarizePlaces(
   rows: SummarizablePlace[], matches: Map<string, MatchRow>, customerIds: Set<number>,
-  rulings: Map<string, Ruled>,
+  rulings: Map<string, Ruled>, scores: Map<string, Scored>,
 ): PlaceSummary {
   const out: PlaceSummary = {
     total: rows.length, distributor: 0, processor: 0, retail: 0, unknown: 0,
@@ -131,7 +132,10 @@ export function summarizePlaces(
     if (state === 'prospect-rejected') out.rejected++
     if (isUndecided(state)) out.belum++
     if (isSuggestion(state)) out.suggested++
-    if (isProspectOnMap(r.kind, state, rulings.get(r.placeId)?.verdict ?? null)) out.prospects++
+    if (isProspectOnMap(
+      r.kind, state, rulings.get(r.placeId)?.verdict ?? null,
+      scores.get(r.placeId)?.businessType ?? null,
+    )) out.prospects++
     else if (!isCustomerState(state)) out.offTarget++
   }
   return out
@@ -142,12 +146,15 @@ export const PLACE_TAGS = ['prospek', 'customer', 'saran', 'belum', 'bukan'] as 
 
 export function filterPlaces<T extends SummarizablePlace>(
   rows: T[], tag: string, matches: Map<string, MatchRow>, customerIds: Set<number>,
-  rulings: Map<string, Ruled>,
+  rulings: Map<string, Ruled>, scores: Map<string, Scored>,
 ): T[] {
   const stateOf = (r: T) =>
     markerStateOf(matches.get(r.placeId), (id) => customerIds.has(id))
   switch (tag) {
-    case 'prospek': return rows.filter((r) => isProspectOnMap(r.kind, stateOf(r), rulings.get(r.placeId)?.verdict ?? null))
+    case 'prospek': return rows.filter((r) => isProspectOnMap(
+      r.kind, stateOf(r), rulings.get(r.placeId)?.verdict ?? null,
+      scores.get(r.placeId)?.businessType ?? null,
+    ))
     case 'saran': return rows.filter((r) => isSuggestion(stateOf(r)))
     case 'customer': return rows.filter((r) => stateOf(r) === 'customer-confirmed')
     case 'bukan': return rows.filter((r) => stateOf(r) === 'prospect-rejected')
@@ -164,6 +171,9 @@ export const VISIT_FILTERS = ['layak', 'tidak-layak', 'belum'] as const
 /** Just enough of a ruling for counting and filtering, so the manage screen
  *  can pass repository rows and a test can pass two-field literals. */
 export type Ruled = { verdict: VisitVerdict }
+
+/** Just the field the prospect rule reads, so a test needs no whole score row. */
+export type Scored = { businessType: BusinessType }
 
 export interface VisitSummary {
   layak: number

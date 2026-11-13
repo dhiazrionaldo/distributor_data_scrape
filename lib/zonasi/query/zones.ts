@@ -91,7 +91,9 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
     //
     // Only the shop's own trade decides this. A place already matched to a
     // customer is that customer, whatever the scrape made of its trade.
-    if (!linked && !isProspectOnMap(p.kind, state, ruling?.verdict ?? null)) continue
+    if (!linked && !isProspectOnMap(
+      p.kind, state, ruling?.verdict ?? null, scores.get(p.placeId)?.businessType ?? null,
+    )) continue
 
     if (state === 'customer-review') reviewCount++
 

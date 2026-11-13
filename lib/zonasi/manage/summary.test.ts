@@ -6,7 +6,7 @@ import {
 } from './summary'
 import type { MarkerState } from '@/lib/zonasi/matchState'
 import type { VisitVerdict } from '@/lib/zonasi/visit/verdict'
-import type { Ruled } from './summary'
+import type { Ruled, Scored } from './summary'
 import type { MatchRow } from '@/lib/zonasi/db/repository'
 import type { PlaceKind } from '@/lib/zonasi/types'
 
@@ -89,6 +89,9 @@ const match = (placeId: string, status: MatchRow['status'], customerId: number |
 /** No visit ruling anywhere, which is the state of all but a handful of rows. */
 const NO_RULINGS = new Map<string, Ruled>()
 
+/** Nothing scored, so the scorer's trade never decides these fixtures. */
+const NO_SCORES = new Map<string, Scored>()
+
 describe('summarizePlaces', () => {
   it('counts kinds, human tags, and pending suggestions', () => {
     const places = [
@@ -101,7 +104,7 @@ describe('summarizePlaces', () => {
       ['P3', match('P3', 'auto')],
       ['P4', match('P4', 'review')],
     ])
-    expect(summarizePlaces(places, matches, new Set([7]), NO_RULINGS)).toEqual({
+    expect(summarizePlaces(places, matches, new Set([7]), NO_RULINGS, NO_SCORES)).toEqual({
       total: 5, distributor: 1, processor: 1, retail: 2, unknown: 1,
       // P5 (processor, no match) is the only prospect the map would draw.
       // P2 is retail and rejected, so it falls to offTarget instead.
@@ -110,7 +113,7 @@ describe('summarizePlaces', () => {
   })
 
   it('does not count a suggestion that names no customer', () => {
-    const out = summarizePlaces([place('P1', 'processor')], new Map([['P1', match('P1', 'review', null)]]), new Set([7]), NO_RULINGS)
+    const out = summarizePlaces([place('P1', 'processor')], new Map([['P1', match('P1', 'review', null)]]), new Set([7]), NO_RULINGS, NO_SCORES)
     expect(out.suggested).toBe(0)
   })
 
@@ -121,7 +124,7 @@ describe('summarizePlaces', () => {
       ['P2', match('P2', 'rejected', null)], // a human said no: a prospect
       ['P3', match('P3', 'confirmed', 99)], // names a customer that no longer exists: a prospect
     ])
-    expect(summarizePlaces(places, matches, new Set([7]), NO_RULINGS).prospects).toBe(3)
+    expect(summarizePlaces(places, matches, new Set([7]), NO_RULINGS, NO_SCORES).prospects).toBe(3)
   })
 })
 
@@ -132,7 +135,7 @@ describe('filterPlaces', () => {
     ['P2', match('P2', 'auto')],
     ['P4', match('P4', 'rejected', null)],
   ])
-  const ids = (tag: string) => filterPlaces(places, tag, matches, new Set([7]), NO_RULINGS).map((p) => p.placeId)
+  const ids = (tag: string) => filterPlaces(places, tag, matches, new Set([7]), NO_RULINGS, NO_SCORES).map((p) => p.placeId)
 
   it('filters by human tag', () => {
     expect(ids('customer')).toEqual(['P1'])
@@ -188,7 +191,7 @@ describe('summarizePlaces — the cards must not move', () => {
   const customerIds = new Set([7])
 
   it('counts each state once and only once', () => {
-    const s = summarizePlaces(places, matches, customerIds, NO_RULINGS)
+    const s = summarizePlaces(places, matches, customerIds, NO_RULINGS, NO_SCORES)
     expect(s.total).toBe(7)
     expect(s.customer).toBe(1)   // only the live confirmed one
     expect(s.suggested).toBe(2)  // auto + review
@@ -200,7 +203,7 @@ describe('summarizePlaces — the cards must not move', () => {
   // The bug this refactor closes: before, `orphan` was counted in BOTH
   // `customer` (tagFor ignored existence) and `prospects` (isProspect did not).
   it('does not count a confirmed match to a deleted customer as a customer', () => {
-    const s = summarizePlaces(places, matches, customerIds, NO_RULINGS)
+    const s = summarizePlaces(places, matches, customerIds, NO_RULINGS, NO_SCORES)
     expect(s.customer).toBe(1)
   })
 
@@ -209,7 +212,7 @@ describe('summarizePlaces — the cards must not move', () => {
     // customer falls back to being an ordinary prospect — which needs a trade
     // that can be one.
     const only = summarizePlaces(
-      [{ placeId: 'staleSuggestion', kind: 'processor' as const }], matches, customerIds, NO_RULINGS,
+      [{ placeId: 'staleSuggestion', kind: 'processor' as const }], matches, customerIds, NO_RULINGS, NO_SCORES,
     )
     expect(only.suggested).toBe(0)
     expect(only.belum).toBe(1)
@@ -220,7 +223,7 @@ describe('summarizePlaces — the cards must not move', () => {
   // auto/review -> suggested, rejected/none -> prospects. Each row lands in
   // exactly one of these three counters. (The old double-count broke this.)
   it('puts every place in exactly one of customer, suggested, prospects, offTarget', () => {
-    const s = summarizePlaces(places, matches, customerIds, NO_RULINGS)
+    const s = summarizePlaces(places, matches, customerIds, NO_RULINGS, NO_SCORES)
     expect(s.customer + s.suggested + s.prospects + s.offTarget).toBe(s.total)
   })
 })
@@ -239,7 +242,7 @@ describe('filterPlaces — matches naming a deleted customer', () => {
     ['gone-rejected', match('gone-rejected', 'rejected', 99)],
   ])
   const customerIds = new Set([7])
-  const ids = (tag: string) => filterPlaces(places, tag, matches, customerIds, NO_RULINGS).map((p) => p.placeId)
+  const ids = (tag: string) => filterPlaces(places, tag, matches, customerIds, NO_RULINGS, NO_SCORES).map((p) => p.placeId)
 
   it('a confirmed match to a deleted customer is not a customer', () => {
     expect(ids('customer')).toEqual(['live'])
@@ -260,12 +263,12 @@ describe('filterPlaces — matches naming a deleted customer', () => {
 
   // The module's reason to exist: a card's number is its filter's row count.
   it.each(PLACE_TAGS)('the "%s" card counts exactly the rows its filter returns', (tag) => {
-    const s = summarizePlaces(places, matches, customerIds, NO_RULINGS)
+    const s = summarizePlaces(places, matches, customerIds, NO_RULINGS, NO_SCORES)
     const count = {
       prospek: s.prospects, customer: s.customer, saran: s.suggested,
       belum: s.belum, bukan: s.rejected,
     }[tag]
-    expect(filterPlaces(places, tag, matches, customerIds, NO_RULINGS)).toHaveLength(count)
+    expect(filterPlaces(places, tag, matches, customerIds, NO_RULINGS, NO_SCORES)).toHaveLength(count)
   })
 })
 
@@ -345,14 +348,14 @@ describe('Kelayakan counts on customer rows', () => {
 describe('summarizePlaces counts prospects the way the map draws them', () => {
 
   it('leaves out a trade the business does not sell to', () => {
-    const out = summarizePlaces([place('P1', 'retail')], new Map(), new Set([7]), NO_RULINGS)
+    const out = summarizePlaces([place('P1', 'retail')], new Map(), new Set([7]), NO_RULINGS, NO_SCORES)
     expect(out.retail).toBe(1)
     expect(out.prospects).toBe(0)
   })
 
   it('still counts a distributor and a processor', () => {
     const out = summarizePlaces(
-      [place('P1', 'distributor'), place('P2', 'processor')], new Map(), new Set([7]), NO_RULINGS,
+      [place('P1', 'distributor'), place('P2', 'processor')], new Map(), new Set([7]), NO_RULINGS, NO_SCORES,
     )
     expect(out.prospects).toBe(2)
   })
@@ -364,7 +367,7 @@ describe('summarizePlaces counts prospects the way the map draws them', () => {
     const rulings = new Map<string, Ruled>([
       ['P1', { verdict: 'tidak_layak' }],
     ])
-    const out = summarizePlaces([place('P1', 'processor')], new Map(), new Set([7]), rulings)
+    const out = summarizePlaces([place('P1', 'processor')], new Map(), new Set([7]), rulings, NO_SCORES)
     expect(out.prospects).toBe(0)
   })
 
@@ -372,9 +375,46 @@ describe('summarizePlaces counts prospects the way the map draws them', () => {
   // it is not a prospect either way, but it must stay a customer.
   it('keeps a retail place that is already a customer out of prospects, not out of customers', () => {
     const out = summarizePlaces(
-      [place('P1', 'retail')], new Map([['P1', match('P1', 'confirmed')]]), new Set([7]), NO_RULINGS,
+      [place('P1', 'retail')], new Map([['P1', match('P1', 'confirmed')]]), new Set([7]), NO_RULINGS, NO_SCORES,
     )
     expect(out.prospects).toBe(0)
     expect(out.customer).toBe(1)
+  })
+})
+
+/**
+ * The AI's verdict on the trade, not just the scrape's.
+ *
+ * The scraped `kind` is only which search query found the shop. The scorer
+ * reads the name, the Google categories and the review count, and it is the
+ * label every row on the map actually shows — so a row reading `Toko kaca`
+ * inside a prospect list was telling the reader it did not belong there.
+ * 195 of the 1.438 prospects on the live database said exactly that.
+ */
+describe('summarizePlaces and a shop the scorer calls retail', () => {
+  const retailScore = new Map([['P1', { businessType: 'retail' as const }]])
+
+  it('does not count it as a prospect, whatever the scrape called it', () => {
+    const out = summarizePlaces(
+      [place('P1', 'distributor')], new Map(), new Set([7]), NO_RULINGS, retailScore,
+    )
+    expect(out.prospects).toBe(0)
+    expect(out.offTarget).toBe(1)
+  })
+
+  // Nothing is hidden for want of a score: a shop scraped today and not yet
+  // scored is still a lead until something says otherwise.
+  it('keeps a shop that has no score yet', () => {
+    const out = summarizePlaces(
+      [place('P1', 'distributor')], new Map(), new Set([7]), NO_RULINGS, new Map(),
+    )
+    expect(out.prospects).toBe(1)
+  })
+
+  it('drops it from the "prospek" filter too, so the card still counts its rows', () => {
+    const rows = filterPlaces(
+      [place('P1', 'distributor')], 'prospek', new Map(), new Set([7]), NO_RULINGS, retailScore,
+    )
+    expect(rows).toEqual([])
   })
 })
