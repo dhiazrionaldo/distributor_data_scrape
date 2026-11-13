@@ -19,11 +19,14 @@ describe('GET /api/zones', () => {
     expect(body.markers).toEqual([])
   })
 
+  // `processor`, not `unknown`: only the trades this business sells to are
+  // prospects, so an unclassified place is deliberately drawn nowhere and
+  // this test would be asserting against an empty map.
   it('includes scraped markers', async () => {
     upsertPlaces(db, [{
       placeId: 'p1', name: 'KERAMIK X', nameNorm: 'KERAMIK X', address: null,
       city: null, provinceCode: 'dki-jakarta', lat: -6.2, lng: 106.8, phone: null,
-      website: null, rating: null, ratingCount: null, rawTypes: [], kind: 'unknown',
+      website: null, rating: null, ratingCount: null, rawTypes: [], kind: 'processor',
     }])
     const { GET } = await import('./route')
     const body = await (await GET()).json()

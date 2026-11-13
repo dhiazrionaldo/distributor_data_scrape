@@ -8,6 +8,7 @@ import {
 import { childrenOf } from '@/lib/zonasi/geo/areas'
 import { buildZonesPayload, summarize } from './zones'
 import type { Marker } from './zones'
+import type { PlaceKind } from '@/lib/zonasi/types'
 
 const JKT = 'dki-jakarta'
 const JABAR = 'jawa-barat'
@@ -24,11 +25,11 @@ const cust = (code: string, province = JKT) => ({
   city: 'JAKARTA', provinceCode: province, postal: null, phone: null,
 })
 
-const place = (id: string, province = JKT) => ({
+const place = (id: string, province = JKT, kind: PlaceKind = 'processor') => ({
   placeId: id, name: `PLACE ${id}`, nameNorm: `PLACE ${id}`,
   address: null, city: 'JAKARTA', provinceCode: province,
   lat: -6.2, lng: 106.8, phone: null, website: null,
-  rating: null, ratingCount: null, rawTypes: [], kind: 'unknown' as const,
+  rating: null, ratingCount: null, rawTypes: [], kind,
 })
 
 /**
@@ -38,8 +39,14 @@ const place = (id: string, province = JKT) => ({
  * skips this step would be counted nowhere — which is the behaviour asserted
  * by the located='none' test below.
  */
-function addPlaces(ids: string[], province = JKT): void {
-  upsertPlaces(db, ids.map((id) => place(id, province)))
+/**
+ * Default `processor` because these fixtures stand for prospects, and only
+ * the trades this business sells to are prospects — see the trade test below.
+ * A fixture defaulting to `unknown` would be invisible, and every test here
+ * that expects to find a prospect would be asserting against an empty map.
+ */
+function addPlaces(ids: string[], province = JKT, kind: PlaceKind = 'processor'): void {
+  upsertPlaces(db, ids.map((id) => place(id, province, kind)))
   for (const id of ids) {
     setPlaceLocation(db, id, {
       provinceCode: province, kabCode: null, kecCode: null, located: 'exact',
@@ -522,5 +529,59 @@ describe('de-duplicating a customer with a listing still under review', () => {
     const p = buildZonesPayload(db)
     expect(p.markers.filter((m) => m.needsReview)).toHaveLength(1)
     expect(p.reviewCount).toBe(1)
+  })
+})
+
+/**
+ * Trades this business does not sell to.
+ *
+ * It sells sheet glass to distributors and processors. A retail shop is not a
+ * lead, so it is not a prospect, and counting it as one inflated every number
+ * on the map: 664 of 2.102 prospects nationally, 42 of Jambi's 73.
+ *
+ * Dropped before the marker exists, like the other exclusions here, so the
+ * area cards, the list tabs, the whitespace shading and the filter rail all
+ * stop counting it together rather than one surface at a time.
+ */
+describe('a prospect in a trade the business does not sell to', () => {
+  it('is not drawn and not counted', () => {
+    addPlaces(['p1'], JKT, 'retail')
+    const p = buildZonesPayload(db)
+    expect(p.markers).toHaveLength(0)
+    expect(p.provinces.find((x) => x.code === JKT)!.prospects).toBe(0)
+  })
+
+  it('still counts a distributor prospect', () => {
+    addPlaces(['p1'], JKT, 'distributor')
+    expect(buildZonesPayload(db).provinces.find((x) => x.code === JKT)!.prospects).toBe(1)
+  })
+
+  it('still counts a processor prospect', () => {
+    addPlaces(['p1'], JKT, 'processor')
+    expect(buildZonesPayload(db).provinces.find((x) => x.code === JKT)!.prospects).toBe(1)
+  })
+
+  // The trade only decides whether a SHOP is a lead. A retail place already
+  // matched to a customer is that customer's shop, and dropping it would take
+  // a distributor off the map.
+  it('keeps a retail place that is already a customer', () => {
+    upsertCustomers(db, [cust('C1')])
+    addPlaces(['p1'], JKT, 'retail')
+    putMatch(db, {
+      placeId: 'p1', customerId: listCustomers(db)[0].id, score: 0.9, status: 'auto',
+    })
+    const p = buildZonesPayload(db)
+    expect(p.markers).toHaveLength(1)
+    expect(p.markers[0].kind).toBe('customer')
+    expect(p.provinces.find((x) => x.code === JKT)!.customers).toBe(1)
+  })
+
+  // Whitespace means "shops worth visiting and no distributor yet". An area
+  // holding only retail is not an opportunity, so it must not be shaded as one.
+  it('does not make an area whitespace on its own', () => {
+    addPlaces(['p1'], JKT, 'retail')
+    const p = buildZonesPayload(db)
+    expect(p.provinces.find((x) => x.code === JKT)!.whitespace).toBe(false)
+    expect(p.whitespaceCount).toBe(0)
   })
 })
