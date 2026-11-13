@@ -49,10 +49,10 @@ export default async function PlacesPage({
     .filter((p) => !kind || p.kind === kind)
   const stateOf = (p: { placeId: string }) =>
     markerStateOf(matchByPlace.get(p.placeId), (id) => customerIds.has(id))
-  const s = summarizePlaces(scoped, matchByPlace, customerIds)
+  const s = summarizePlaces(scoped, matchByPlace, customerIds, rulings)
   const v = summarizeVisits(scoped, rulings, stateOf)
   const page = paginate(
-    filterByVerdict(filterPlaces(scoped, tag, matchByPlace, customerIds), kelayakan, rulings, stateOf),
+    filterByVerdict(filterPlaces(scoped, tag, matchByPlace, customerIds, rulings), kelayakan, rulings, stateOf),
     Number(sp.page ?? 1),
     PER_PAGE,
   )
@@ -112,7 +112,15 @@ export default async function PlacesPage({
             icon={Crosshair}
             tone="prospect"
             percent={pct(s.prospects)}
-            hint={`${pct(s.prospects)}% dari total`}
+            // Says where the rest went. This card counts what the map draws,
+            // so it skips trades MG does not sell to and shops ruled tidak
+            // layak — without the hint the gap against Location Total looks
+            // like a number that lost rows.
+            hint={
+              s.offTarget > 0
+                ? `${pct(s.prospects)}% dari total · ${nf.format(s.offTarget)} di luar target`
+                : `${pct(s.prospects)}% dari total`
+            }
             href={href('prospek')}
             active={tag === 'prospek'}
           />

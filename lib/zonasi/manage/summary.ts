@@ -12,6 +12,7 @@ import {
 } from '@/lib/zonasi/matchState'
 import { isManual } from './records'
 import { hiddenFromMap, type VisitVerdict } from '@/lib/zonasi/visit/verdict'
+import { isProspectOnMap } from '@/lib/zonasi/mapProspect'
 
 export type LocationState = 'exact' | 'approximate' | 'city' | 'missing'
 
@@ -88,8 +89,9 @@ export interface PlaceSummary {
   retail: number
   unknown: number
   /**
-   * Drawn as a prospect on the map: not linked to a customer that exists. The
-   * rule comes from lib/zonasi/matchState.ts, so there is nothing to mirror.
+   * Drawn as a prospect on the map. The rule is `isProspectOnMap`, shared with
+   * `query/zones.ts`, so there is nothing to mirror — it used to apply only
+   * the match state and so counted 2.103 against the map's 1.438.
    */
   prospects: number
   /** Human-confirmed as an MGF customer. */
@@ -100,16 +102,27 @@ export interface PlaceSummary {
   belum: number
   /** Undecided, but the matcher has a customer in mind. */
   suggested: number
+  /**
+   * Would have been a prospect, except the map does not draw it: a trade this
+   * business does not sell to, or a shop a person ruled not worth visiting.
+   *
+   * Counted rather than ignored so the screen still accounts for every row.
+   * `customer + suggested + prospects + offTarget === total`, and a reader who
+   * sees the prospect card fall from 2.103 to 1.438 can find where the rest
+   * went instead of wondering which screen is lying.
+   */
+  offTarget: number
 }
 
 type SummarizablePlace = { placeId: string; kind: PlaceKind }
 
 export function summarizePlaces(
   rows: SummarizablePlace[], matches: Map<string, MatchRow>, customerIds: Set<number>,
+  rulings: Map<string, Ruled>,
 ): PlaceSummary {
   const out: PlaceSummary = {
     total: rows.length, distributor: 0, processor: 0, retail: 0, unknown: 0,
-    prospects: 0, customer: 0, rejected: 0, belum: 0, suggested: 0,
+    prospects: 0, customer: 0, rejected: 0, belum: 0, suggested: 0, offTarget: 0,
   }
   for (const r of rows) {
     out[r.kind]++
@@ -118,7 +131,8 @@ export function summarizePlaces(
     if (state === 'prospect-rejected') out.rejected++
     if (isUndecided(state)) out.belum++
     if (isSuggestion(state)) out.suggested++
-    if (!isCustomerState(state)) out.prospects++
+    if (isProspectOnMap(r.kind, state, rulings.get(r.placeId)?.verdict ?? null)) out.prospects++
+    else if (!isCustomerState(state)) out.offTarget++
   }
   return out
 }
@@ -128,11 +142,12 @@ export const PLACE_TAGS = ['prospek', 'customer', 'saran', 'belum', 'bukan'] as 
 
 export function filterPlaces<T extends SummarizablePlace>(
   rows: T[], tag: string, matches: Map<string, MatchRow>, customerIds: Set<number>,
+  rulings: Map<string, Ruled>,
 ): T[] {
   const stateOf = (r: T) =>
     markerStateOf(matches.get(r.placeId), (id) => customerIds.has(id))
   switch (tag) {
-    case 'prospek': return rows.filter((r) => !isCustomerState(stateOf(r)))
+    case 'prospek': return rows.filter((r) => isProspectOnMap(r.kind, stateOf(r), rulings.get(r.placeId)?.verdict ?? null))
     case 'saran': return rows.filter((r) => isSuggestion(stateOf(r)))
     case 'customer': return rows.filter((r) => stateOf(r) === 'customer-confirmed')
     case 'bukan': return rows.filter((r) => stateOf(r) === 'prospect-rejected')
@@ -148,7 +163,7 @@ export const VISIT_FILTERS = ['layak', 'tidak-layak', 'belum'] as const
 
 /** Just enough of a ruling for counting and filtering, so the manage screen
  *  can pass repository rows and a test can pass two-field literals. */
-type Ruled = { verdict: VisitVerdict }
+export type Ruled = { verdict: VisitVerdict }
 
 export interface VisitSummary {
   layak: number

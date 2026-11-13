@@ -3,11 +3,11 @@ import { listCustomers, listPlaces, listMatches, latestRun, listPlaceScores, lat
 import { hiddenFromMap } from '@/lib/zonasi/visit/verdict'
 import { markerStateOf, isCustomerState } from '@/lib/zonasi/matchState'
 import { originOf } from '@/lib/zonasi/origin'
+import { isProspectOnMap } from '@/lib/zonasi/mapProspect'
 import { metresBetween } from '@/lib/zonasi/match/link'
 import { summarize } from './summarize'
 import type { Marker, UnplacedCustomer, ZonesPayload } from './summarize'
 import type { MarkerScore, PlaceScoreRow } from '@/lib/zonasi/score/contract'
-import type { PlaceKind } from '@/lib/zonasi/types'
 
 export { summarize } from './summarize'
 export type {
@@ -24,16 +24,6 @@ function scoreOf(row: PlaceScoreRow | undefined): MarkerScore | null {
     scoredAt: row.scoredAt,
   }
 }
-
-/**
- * The trades a scraped shop has to be in to count as a prospect.
- *
- * This business sells sheet glass to distributors and to processors. A retail
- * shop buys from them, so it is not a lead however many of them the scrape
- * finds. `unknown` is excluded with it: an unclassified shop is not evidence
- * of an opportunity, and nothing in the live data carries that kind.
- */
-const SELLS_TO = new Set<PlaceKind>(['distributor', 'processor'])
 
 export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
   const customers = listCustomers(db)
@@ -93,15 +83,15 @@ export function buildZonesPayload(db: DatabaseSync): ZonesPayload {
     // area cards, the list tabs and the whitespace count agreeing.
     if (linked && representative.get(linked.id) !== p.placeId) continue
 
-    // The trades this business sells sheet glass to. A shop in any other trade
-    // is not a lead, so it is not a prospect, and counting it as one inflated
-    // every number on the map — 664 of 2.102 nationally. Dropped here for the
-    // same reason as the rest: one exclusion, and the cards, the list, the
-    // shading and the rail all stop counting it together.
+    // Not a lead, so not drawn and not counted: the trade is one this business
+    // does not sell to, or a person ruled the shop not worth visiting. The rule
+    // is `isProspectOnMap`, shared with `manage/summary.ts` so the map and the
+    // management screen cannot answer the same question differently — they did,
+    // 1.438 against 2.103.
     //
     // Only the shop's own trade decides this. A place already matched to a
     // customer is that customer, whatever the scrape made of its trade.
-    if (!linked && !SELLS_TO.has(p.kind)) continue
+    if (!linked && !isProspectOnMap(p.kind, state, ruling?.verdict ?? null)) continue
 
     if (state === 'customer-review') reviewCount++
 
