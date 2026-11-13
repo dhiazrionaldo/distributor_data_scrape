@@ -24,7 +24,9 @@ function marker(over: Partial<Marker> = {}): Marker {
     placeId: null,
     customerId: null,
     customerCode: null,
-    placeKind: null,
+    // A prospect marker always carries a trade in production, and only a
+    // distributor counts towards `prospects`.
+    placeKind: 'distributor',
     address: null,
     phone: null,
     website: null,

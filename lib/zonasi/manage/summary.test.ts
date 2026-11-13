@@ -106,19 +106,21 @@ describe('summarizePlaces', () => {
     ])
     expect(summarizePlaces(places, matches, new Set([7]), NO_RULINGS, NO_SCORES)).toEqual({
       total: 5, distributor: 1, processor: 1, retail: 2, unknown: 1,
-      // P5 (processor, no match) is the only prospect the map would draw.
-      // P2 is retail and rejected, so it falls to offTarget instead.
-      prospects: 1, customer: 1, rejected: 1, belum: 3, suggested: 2, offTarget: 1,
+      // P5 is a processor with no match: drawn, but counted beside the
+      // openings. P1 is the distributor, and it is already a customer. P2 is
+      // retail and rejected, so it lands in offTarget.
+      prospects: 0, processors: 1, customer: 1, rejected: 1, belum: 3, suggested: 2,
+      offTarget: 1,
     })
   })
 
   it('does not count a suggestion that names no customer', () => {
-    const out = summarizePlaces([place('P1', 'processor')], new Map([['P1', match('P1', 'review', null)]]), new Set([7]), NO_RULINGS, NO_SCORES)
+    const out = summarizePlaces([place('P1', 'distributor')], new Map([['P1', match('P1', 'review', null)]]), new Set([7]), NO_RULINGS, NO_SCORES)
     expect(out.suggested).toBe(0)
   })
 
   it('counts prospects exactly as the map draws them', () => {
-    const places = [place('P1', 'processor'), place('P2', 'processor'), place('P3', 'processor'), place('P4', 'processor')]
+    const places = [place('P1', 'distributor'), place('P2', 'distributor'), place('P3', 'distributor'), place('P4', 'distributor')]
     const matches = new Map([
       ['P1', match('P1', 'auto')], // linked: a customer on the map
       ['P2', match('P2', 'rejected', null)], // a human said no: a prospect
@@ -129,7 +131,7 @@ describe('summarizePlaces', () => {
 })
 
 describe('filterPlaces', () => {
-  const places = [place('P1', 'processor'), place('P2', 'processor'), place('P3', 'processor'), place('P4', 'processor')]
+  const places = [place('P1', 'distributor'), place('P2', 'distributor'), place('P3', 'distributor'), place('P4', 'distributor')]
   const matches = new Map([
     ['P1', match('P1', 'confirmed')],
     ['P2', match('P2', 'auto')],
@@ -165,13 +167,13 @@ describe('summarizePlaces — the cards must not move', () => {
     }
   }
   const places = [
-    { placeId: 'confirmed', kind: 'processor' as const },
-    { placeId: 'auto', kind: 'processor' as const },
-    { placeId: 'review', kind: 'processor' as const },
-    { placeId: 'rejected', kind: 'processor' as const },
-    { placeId: 'bare', kind: 'processor' as const },
-    { placeId: 'orphan', kind: 'processor' as const },
-    { placeId: 'staleSuggestion', kind: 'processor' as const },
+    { placeId: 'confirmed', kind: 'distributor' as const },
+    { placeId: 'auto', kind: 'distributor' as const },
+    { placeId: 'review', kind: 'distributor' as const },
+    { placeId: 'rejected', kind: 'distributor' as const },
+    { placeId: 'bare', kind: 'distributor' as const },
+    { placeId: 'orphan', kind: 'distributor' as const },
+    { placeId: 'staleSuggestion', kind: 'distributor' as const },
   ]
   const matches = new Map<string, MatchRow>([
     ['confirmed', m({ placeId: 'confirmed', status: 'confirmed' })],
@@ -212,7 +214,7 @@ describe('summarizePlaces — the cards must not move', () => {
     // customer falls back to being an ordinary prospect — which needs a trade
     // that can be one.
     const only = summarizePlaces(
-      [{ placeId: 'staleSuggestion', kind: 'processor' as const }], matches, customerIds, NO_RULINGS, NO_SCORES,
+      [{ placeId: 'staleSuggestion', kind: 'distributor' as const }], matches, customerIds, NO_RULINGS, NO_SCORES,
     )
     expect(only.suggested).toBe(0)
     expect(only.belum).toBe(1)
@@ -222,18 +224,18 @@ describe('summarizePlaces — the cards must not move', () => {
   // The five states partition every place: customer-confirmed -> customer,
   // auto/review -> suggested, rejected/none -> prospects. Each row lands in
   // exactly one of these three counters. (The old double-count broke this.)
-  it('puts every place in exactly one of customer, suggested, prospects, offTarget', () => {
+  it('puts every place in exactly one counter', () => {
     const s = summarizePlaces(places, matches, customerIds, NO_RULINGS, NO_SCORES)
-    expect(s.customer + s.suggested + s.prospects + s.offTarget).toBe(s.total)
+    expect(s.customer + s.suggested + s.prospects + s.processors + s.offTarget).toBe(s.total)
   })
 })
 
 describe('filterPlaces — matches naming a deleted customer', () => {
   // Customer 99 is absent from `customerIds`, as after deleteCustomer.
   const places = [
-    place('live', 'processor'), place('gone-confirmed', 'processor'),
-    place('gone-auto', 'processor'), place('gone-rejected', 'processor'),
-    place('bare', 'processor'),
+    place('live', 'distributor'), place('gone-confirmed', 'distributor'),
+    place('gone-auto', 'distributor'), place('gone-rejected', 'distributor'),
+    place('bare', 'distributor'),
   ]
   const matches = new Map([
     ['live', match('live', 'confirmed', 7)],
@@ -265,8 +267,8 @@ describe('filterPlaces — matches naming a deleted customer', () => {
   it.each(PLACE_TAGS)('the "%s" card counts exactly the rows its filter returns', (tag) => {
     const s = summarizePlaces(places, matches, customerIds, NO_RULINGS, NO_SCORES)
     const count = {
-      prospek: s.prospects, customer: s.customer, saran: s.suggested,
-      belum: s.belum, bukan: s.rejected,
+      prospek: s.prospects, prosesor: s.processors, customer: s.customer,
+      saran: s.suggested, belum: s.belum, bukan: s.rejected,
     }[tag]
     expect(filterPlaces(places, tag, matches, customerIds, NO_RULINGS, NO_SCORES)).toHaveLength(count)
   })
@@ -353,11 +355,13 @@ describe('summarizePlaces counts prospects the way the map draws them', () => {
     expect(out.prospects).toBe(0)
   })
 
-  it('still counts a distributor and a processor', () => {
+  // The distributor is the opening; the processor is drawn beside it.
+  it('still counts a distributor, and the processor beside it', () => {
     const out = summarizePlaces(
       [place('P1', 'distributor'), place('P2', 'processor')], new Map(), new Set([7]), NO_RULINGS, NO_SCORES,
     )
-    expect(out.prospects).toBe(2)
+    expect(out.prospects).toBe(1)
+    expect(out.processors).toBe(1)
   })
 
   // The same ruling that takes a shop off the map has to take it out of this
@@ -367,7 +371,7 @@ describe('summarizePlaces counts prospects the way the map draws them', () => {
     const rulings = new Map<string, Ruled>([
       ['P1', { verdict: 'tidak_layak' }],
     ])
-    const out = summarizePlaces([place('P1', 'processor')], new Map(), new Set([7]), rulings, NO_SCORES)
+    const out = summarizePlaces([place('P1', 'distributor')], new Map(), new Set([7]), rulings, NO_SCORES)
     expect(out.prospects).toBe(0)
   })
 
@@ -416,5 +420,48 @@ describe('summarizePlaces and a shop the scorer calls retail', () => {
       [place('P1', 'distributor')], 'prospek', new Map(), new Set([7]), NO_RULINGS, retailScore,
     )
     expect(rows).toEqual([])
+  })
+})
+
+/**
+ * `prospects` has to mean the same thing here as on the map, and on the map it
+ * means distributor openings. A processor is drawn and worth visiting, so it
+ * is counted beside them rather than among them — 1.166 of the 1.238 shops on
+ * the live map are processors, and folding them in would leave this card
+ * disagreeing with the area cards by an order of magnitude.
+ */
+describe('summarizePlaces separates processors from openings', () => {
+  const scoreOf = (businessType: 'distributor' | 'processor') =>
+    new Map([['P1', { businessType }]])
+
+  it('counts a distributor as a prospect', () => {
+    const out = summarizePlaces(
+      [place('P1', 'distributor')], new Map(), new Set([7]), NO_RULINGS, scoreOf('distributor'),
+    )
+    expect(out.prospects).toBe(1)
+    expect(out.processors).toBe(0)
+  })
+
+  it('counts a processor on its own', () => {
+    const out = summarizePlaces(
+      [place('P1', 'processor')], new Map(), new Set([7]), NO_RULINGS, scoreOf('processor'),
+    )
+    expect(out.prospects).toBe(0)
+    expect(out.processors).toBe(1)
+  })
+
+  it('still accounts for every row', () => {
+    const out = summarizePlaces(
+      [place('P1', 'processor')], new Map(), new Set([7]), NO_RULINGS, scoreOf('processor'),
+    )
+    expect(out.customer + out.suggested + out.prospects + out.processors + out.offTarget)
+      .toBe(out.total)
+  })
+
+  it('gives the processors their own filter, so the card counts its rows', () => {
+    const rows = filterPlaces(
+      [place('P1', 'processor')], 'prosesor', new Map(), new Set([7]), NO_RULINGS, scoreOf('processor'),
+    )
+    expect(rows.map((r) => r.placeId)).toEqual(['P1'])
   })
 })

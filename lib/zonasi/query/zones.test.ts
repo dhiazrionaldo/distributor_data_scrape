@@ -25,7 +25,7 @@ const cust = (code: string, province = JKT) => ({
   city: 'JAKARTA', provinceCode: province, postal: null, phone: null,
 })
 
-const place = (id: string, province = JKT, kind: PlaceKind = 'processor') => ({
+const place = (id: string, province = JKT, kind: PlaceKind = 'distributor') => ({
   placeId: id, name: `PLACE ${id}`, nameNorm: `PLACE ${id}`,
   address: null, city: 'JAKARTA', provinceCode: province,
   lat: -6.2, lng: 106.8, phone: null, website: null,
@@ -40,12 +40,12 @@ const place = (id: string, province = JKT, kind: PlaceKind = 'processor') => ({
  * by the located='none' test below.
  */
 /**
- * Default `processor` because these fixtures stand for prospects, and only
- * the trades this business sells to are prospects — see the trade test below.
- * A fixture defaulting to `unknown` would be invisible, and every test here
- * that expects to find a prospect would be asserting against an empty map.
+ * Default `distributor`, the one trade that both appears on the map and counts
+ * as a prospect. `unknown` and `retail` are drawn nowhere, and a `processor`
+ * is drawn but is not an opening, so either default would leave the tests here
+ * asserting against numbers that stay at zero for reasons they do not mean.
  */
-function addPlaces(ids: string[], province = JKT, kind: PlaceKind = 'processor'): void {
+function addPlaces(ids: string[], province = JKT, kind: PlaceKind = 'distributor'): void {
   upsertPlaces(db, ids.map((id) => place(id, province, kind)))
   for (const id of ids) {
     setPlaceLocation(db, id, {
@@ -270,7 +270,9 @@ describe('summarize', () => {
     id: 'x', kind: 'prospect', name: 'X', lat: 0, lng: 0,
     provinceCode: JABAR, kabCode: '32.16', kecCode: '32.16.05',
     located: 'exact', city: null, source: 'place', placeId: 'p', customerId: null,
-    customerCode: null, placeKind: null, address: null, phone: null, website: null,
+    // A prospect marker always carries a trade in production — `zones.ts`
+    // draws no place without one — and only a distributor is an opening.
+    customerCode: null, placeKind: 'distributor', address: null, phone: null, website: null,
     rating: null, ratingCount: null, rawTypes: [], approximate: false,
     needsReview: false, origin: 'scrape', state: 'prospect-none',
     matchReason: null, matchMetres: null, score: null,
@@ -556,9 +558,11 @@ describe('a prospect in a trade the business does not sell to', () => {
     expect(buildZonesPayload(db).provinces.find((x) => x.code === JKT)!.prospects).toBe(1)
   })
 
-  it('still counts a processor prospect', () => {
+  // Drawn, but counted beside the openings rather than among them — see the
+  // processor tests below.
+  it('still draws a processor', () => {
     addPlaces(['p1'], JKT, 'processor')
-    expect(buildZonesPayload(db).provinces.find((x) => x.code === JKT)!.prospects).toBe(1)
+    expect(buildZonesPayload(db).markers).toHaveLength(1)
   })
 
   // The trade only decides whether a SHOP is a lead. A retail place already
@@ -583,5 +587,49 @@ describe('a prospect in a trade the business does not sell to', () => {
     const p = buildZonesPayload(db)
     expect(p.provinces.find((x) => x.code === JKT)!.whitespace).toBe(false)
     expect(p.whitespaceCount).toBe(0)
+  })
+})
+
+/**
+ * A processor is on the map but is not an opening.
+ *
+ * MG sells sheet glass to distributors. A processor buys and works glass, so
+ * a salesperson may well want to find one, and it keeps its marker and its
+ * tab. What it must not do is count towards "prospek": 1.166 of the 1.238
+ * shops on the live map are processors, and letting them in would leave the
+ * territory shading and the whitespace rule measuring something nobody sells
+ * to.
+ */
+describe('a processor', () => {
+  it('is drawn on the map', () => {
+    addPlaces(['p1'], JKT, 'processor')
+    expect(buildZonesPayload(db).markers).toHaveLength(1)
+  })
+
+  it('is not counted as a prospect', () => {
+    addPlaces(['p1'], JKT, 'processor')
+    expect(buildZonesPayload(db).provinces.find((x) => x.code === JKT)!.prospects).toBe(0)
+  })
+
+  it('is counted on its own, so the area still says how many there are', () => {
+    addPlaces(['p1', 'p2'], JKT, 'processor')
+    expect(buildZonesPayload(db).provinces.find((x) => x.code === JKT)!.processors).toBe(2)
+  })
+
+  // Whitespace means "a distributor opening nobody has taken". An area whose
+  // only glass trade is processors is not that.
+  it('does not make an area whitespace on its own', () => {
+    addPlaces(['p1'], JKT, 'processor')
+    const p = buildZonesPayload(db)
+    expect(p.provinces.find((x) => x.code === JKT)!.whitespace).toBe(false)
+    expect(p.whitespaceCount).toBe(0)
+  })
+
+  it('leaves a distributor counted as the prospect it is', () => {
+    addPlaces(['p1'], JKT, 'distributor')
+    addPlaces(['p2'], JKT, 'processor')
+    const area = buildZonesPayload(db).provinces.find((x) => x.code === JKT)!
+    expect(area.prospects).toBe(1)
+    expect(area.processors).toBe(1)
   })
 })

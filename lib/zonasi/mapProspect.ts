@@ -1,15 +1,10 @@
 /**
- * What counts as a prospect, in one place.
+ * What trade a shop is in, and what that means for the map, in one place.
  *
- * The map and the `/manage/places` summary both answer "is this shop a lead?"
- * and they used to answer it differently: the summary applied only the match
- * state, while the map also dropped trades the business does not sell to and
- * places a visit ruling had hidden. On the live database that read 2.103
- * against 1.438, with nothing on either screen to say which was right.
- *
- * So the rule lives here and both call it. `hiddenFromMap` already says of
- * itself that it is the only rule so the screens cannot drift apart; this is
- * the same idea for the whole question rather than one third of it.
+ * The map, the area cards, the list tabs and `/manage/places` all answer
+ * "is this shop a lead?" and they used to answer it differently — the manage
+ * screen read 2.103 against the map's 1.438, with nothing on either screen to
+ * say which was right. The rule lives here now and they all call it.
  *
  * No runtime imports beyond the two rules it composes, so a client component
  * can use it without pulling in `node:sqlite`.
@@ -19,33 +14,59 @@ import { hiddenFromMap, type VisitVerdict } from './visit/verdict'
 import type { PlaceKind } from './types'
 import type { BusinessType } from './score/contract'
 
-/**
- * The trades this business sells sheet glass to.
- *
- * A retail shop buys from a distributor rather than from the factory, so it is
- * not a lead however many of them a scrape turns up — two fifths of everything
- * found. `unknown` is excluded with it: an unclassified shop is not evidence
- * of an opportunity, and nothing in the live data carries that kind.
- */
-export const SELLS_TO: ReadonlySet<PlaceKind> = new Set<PlaceKind>(['distributor', 'processor'])
+/** The trade a shop is treated as being in. */
+export type Trade = 'distributor' | 'processor' | 'other'
 
 /**
- * Whether a scraped place is a prospect worth showing and counting.
+ * A shop's trade, taking the scorer's word over the scrape's.
  *
- * Four ways to fail, in the order they matter: it is already a customer, a
- * person has ruled it not worth visiting, the scorer read it as a retail
- * glass shop, or the trade the scrape filed it under is not one this business
- * sells to.
+ * `kind` is only which search query found the shop. `businessType` is the
+ * scorer reading its name, its Google categories and its review count, and it
+ * is the label every row on the map displays — so when the two disagree, the
+ * label the reader can see is the one that has to decide. They disagree on a
+ * fifth of all prospects and on two thirds of the distributor group.
  *
- * Two trade signals, because they are different evidence. `kind` is only which
- * search query found the shop; `businessType` is the scorer reading its name,
- * its Google categories and its review count, and it is the label every row on
- * the map displays. Either one saying "retail" is enough to drop the shop —
- * neither is trusted to rescue what the other rejected, so a shop scraped as
- * retail stays out even when the scorer disagrees.
+ * The scraped kind is the fallback, not a second opinion: it decides only
+ * while nothing has scored the shop, so a fresh scrape is never invisible.
+ */
+export function tradeOf(kind: PlaceKind, businessType: BusinessType | null): Trade {
+  if (businessType !== null) {
+    return businessType === 'distributor' || businessType === 'processor' ? businessType : 'other'
+  }
+  return kind === 'distributor' || kind === 'processor' ? kind : 'other'
+}
+
+/**
+ * Whether the map draws a shop in this trade at all.
  *
- * A shop with no score yet is kept. Nothing should disappear for want of a
- * judgement that has not been made.
+ * A retail shop buys from a distributor rather than from the factory, and a
+ * shop the scorer reads as not being in glass is not this map's business.
+ * Together that is two fifths of everything a scrape turns up.
+ */
+export function isShownOnMap(trade: Trade): boolean {
+  return trade !== 'other'
+}
+
+/**
+ * Whether a shop counts towards the prospect numbers.
+ *
+ * MG sells sheet glass to distributors. A processor is worth seeing and worth
+ * visiting, so it stays on the map and keeps its own tab, but it is not an
+ * opening for a distributor — counting it would put 1.166 shops into the
+ * number the territory shading and the whitespace rule are built from and
+ * leave "prospek" meaning something nobody sells to.
+ */
+export function countsAsProspect(trade: Trade): boolean {
+  return trade === 'distributor'
+}
+
+/**
+ * Whether a scraped place is drawn as a prospect marker.
+ *
+ * Three ways to fail before the trade is even asked: it is already a
+ * customer, a person ruled it not worth visiting, or its trade is one the map
+ * does not draw. A shop with no score yet is judged on its scraped kind, so
+ * nothing disappears for want of a judgement nobody has made.
  */
 export function isProspectOnMap(
   kind: PlaceKind,
@@ -55,6 +76,5 @@ export function isProspectOnMap(
 ): boolean {
   if (isCustomerState(state)) return false
   if (hiddenFromMap(state, verdict)) return false
-  if (businessType === 'retail') return false
-  return SELLS_TO.has(kind)
+  return isShownOnMap(tradeOf(kind, businessType))
 }

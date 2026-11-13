@@ -8,6 +8,7 @@
  */
 import { childrenOf } from '@/lib/zonasi/geo/areas'
 import { binFor } from './bins'
+import { countsAsProspect, tradeOf } from '@/lib/zonasi/mapProspect'
 // Type-only, so it is erased at compile time and never pulls node:sqlite in.
 import type { RunRow } from '@/lib/zonasi/db/repository'
 import type { AreaLevel, LocatedKind, PlaceKind, ProvinceCode } from '@/lib/zonasi/types'
@@ -93,7 +94,14 @@ export interface AreaSummary {
   level: AreaLevel
   name: string
   customers: number
+  /**
+   * Distributor openings. Only distributors: MG sells sheet glass to them,
+   * so this is the number the shading and the whitespace rule mean. The
+   * processors on the same map are counted beside it, not inside it.
+   */
   prospects: number
+  /** Processors in the area. On the map and worth visiting, but not openings. */
+  processors: number
   /** Shade index 0–5, driven by prospects. See ./bins. */
   bin: number
   /** Prospects but no customers: proven demand, no MGF presence. */
@@ -119,6 +127,19 @@ export interface ZonesPayload {
   lastRun: RunRow | null
 }
 
+/**
+ * Whether a marker counts towards the prospect numbers.
+ *
+ * Exported because three places were each deriving it from `kind` alone —
+ * `summarize`, and twice inside the analyst's tools as `total - customers` —
+ * and that is how a number on one screen stops matching the same number on
+ * another.
+ */
+export function isProspectMarker(m: Marker): boolean {
+  if (m.kind === 'customer') return false
+  return countsAsProspect(tradeOf(m.placeKind ?? 'unknown', m.score?.businessType ?? null))
+}
+
 const CODE_OF: Record<AreaLevel, (m: Marker) => string | null> = {
   province: (m) => m.provinceCode,
   kabupaten: (m) => m.kabCode,
@@ -138,27 +159,37 @@ export function summarize(
   parentCode: string | null,
 ): AreaSummary[] {
   const key = CODE_OF[level]
-  const counts = new Map<string, { customers: number; prospects: number }>()
+  const counts = new Map<string, { customers: number; prospects: number; processors: number }>()
 
   for (const m of markers) {
     // A marker no polygon claimed cannot inflate or deflate a territory.
     if (m.located === 'none') continue
     const code = key(m)
     if (!code) continue
-    const c = counts.get(code) ?? { customers: 0, prospects: 0 }
+    const c = counts.get(code) ?? { customers: 0, prospects: 0, processors: 0 }
     if (m.kind === 'customer') c.customers++
-    else c.prospects++
+    else {
+      // `buildZonesPayload` draws only distributors and processors, and only
+      // the first is an opening. A third trade reaching here was never drawn
+      // on the map either, so counting it in neither keeps the cards equal to
+      // the markers — which is the property these totals are for.
+      if (isProspectMarker(m)) c.prospects++
+      else if (tradeOf(m.placeKind ?? 'unknown', m.score?.businessType ?? null) === 'processor') {
+        c.processors++
+      }
+    }
     counts.set(code, c)
   }
 
   return childrenOf(parentCode).map((area) => {
-    const c = counts.get(area.code) ?? { customers: 0, prospects: 0 }
+    const c = counts.get(area.code) ?? { customers: 0, prospects: 0, processors: 0 }
     return {
       code: area.code,
       level: area.level,
       name: area.name,
       customers: c.customers,
       prospects: c.prospects,
+      processors: c.processors,
       bin: binFor(level, c.prospects),
       whitespace: c.prospects > 0 && c.customers === 0,
       presence: presenceOf(c.customers, c.prospects),

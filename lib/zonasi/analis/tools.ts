@@ -9,7 +9,7 @@
  * the `summary` strings, which reach the UI, are Indonesian.
  */
 import type Anthropic from '@anthropic-ai/sdk'
-import { summarize } from '@/lib/zonasi/query/summarize'
+import { summarize, isProspectMarker } from '@/lib/zonasi/query/summarize'
 import type { Marker, ZonesPayload } from '@/lib/zonasi/query/summarize'
 import { areaByCode, ancestorsOf, childLevel } from '@/lib/zonasi/geo/areas'
 import type { AreaLevel } from '@/lib/zonasi/types'
@@ -296,7 +296,9 @@ function getArea(input: Record<string, unknown>, ctx: ToolContext): ToolOutcome 
 
   const own = locatedIn(ctx.payload.markers, area.level, area.code)
   const customers = own.filter((m) => m.kind === 'customer').length
-  const prospects = own.length - customers
+  // Not `own.length - customers`: a processor is on the map but is not a
+  // distributor opening, and the analyst must report the map's own number.
+  const prospects = own.filter(isProspectMarker).length
 
   const next = childLevel(area.level)
 
@@ -336,7 +338,7 @@ function dataOverview(_input: Record<string, unknown>, ctx: ToolContext): ToolOu
   return ok(
     {
       customers,
-      prospects: located.length - customers,
+      prospects: located.filter(isProspectMarker).length,
       totalMapped: located.length,
       unmapped: markers.length - located.length,
       byPlaceKind,

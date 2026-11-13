@@ -1,4 +1,4 @@
-import { CircleHelp, Crosshair, EyeOff, Sparkles, Store, UserCheck, UserX } from 'lucide-react'
+import { CircleHelp, Crosshair, EyeOff, Factory, Sparkles, Store, UserCheck, UserX } from 'lucide-react'
 import { getDb } from '@/lib/zonasi/db/connection'
 import { listCustomers, listMatches, listPlaces, latestVisitRulings, listPlaceScores } from '@/lib/zonasi/db/repository'
 import { readPlaceEdits } from '@/lib/zonasi/db/overlay'
@@ -126,6 +126,17 @@ export default async function PlacesPage({
             }
             href={href('prospek')}
             active={tag === 'prospek'}
+          />
+          <StatCard
+            label="Prosesor"
+            value={s.processors}
+            icon={Factory}
+            percent={pct(s.processors)}
+            // On the map and worth visiting, but not a distributor opening, so
+            // it is counted here rather than inside Prospect.
+            hint={`${pct(s.processors)}% dari total`}
+            href={href('prosesor')}
+            active={tag === 'prosesor'}
           />
           <StatCard
             label="MGF Customer"

@@ -52,16 +52,19 @@ describe('TOOL_DEFS', () => {
 })
 
 describe('list_areas', () => {
+  // One of the two prospects in this fixture is `retail`, and `prospects` now
+  // means distributor openings only — MG sells to distributors, so a retail
+  // shop is not one. The analyst has to report the same number the map shows.
   it('rolls up the nation when no parent is given', () => {
     const out = parse('list_areas', { level: 'province' })
     const jabar = out.areas.find((a: { code: string }) => a.code === 'jawa-barat')
-    expect(jabar).toMatchObject({ customers: 1, prospects: 2 })
+    expect(jabar).toMatchObject({ customers: 1, prospects: 1 })
   })
 
   it('rolls up children of a parent', () => {
     const out = parse('list_areas', { level: 'kabupaten', parentCode: 'jawa-barat' })
     const bekasi = out.areas.find((a: { code: string }) => a.code === '32.16')
-    expect(bekasi).toMatchObject({ prospects: 2, whitespace: false })
+    expect(bekasi).toMatchObject({ prospects: 1, whitespace: false })
   })
 
   // A level/parentCode mismatch must error, not return well-formed zeros:
@@ -160,7 +163,7 @@ describe('search_companies', () => {
 describe('get_area', () => {
   it('returns the area, its ancestors, and its children', () => {
     const out = parse('get_area', { code: '32.16' })
-    expect(out.area).toMatchObject({ code: '32.16', prospects: 2, customers: 1 })
+    expect(out.area).toMatchObject({ code: '32.16', prospects: 1, customers: 1 })
     expect(out.ancestors.map((a: { code: string }) => a.code)).toContain('jawa-barat')
     // Exact, not `Array.isArray`: Kab. Bekasi has 23 kecamatan in the shipped
     // geo index, and every one must survive to the model — an empty array
@@ -183,9 +186,12 @@ describe('get_area', () => {
 })
 
 describe('data_overview', () => {
+  // Two of the three non-customer markers here are distributors; the third is
+  // retail, which `prospects` no longer counts. `byPlaceKind` still reports it,
+  // because that field is the trade breakdown rather than the opening count.
   it('summarises the dataset and its freshness', () => {
     const out = parse('data_overview', {})
-    expect(out).toMatchObject({ customers: 1, prospects: 3, lastScrapedAt: null })
+    expect(out).toMatchObject({ customers: 1, prospects: 2, lastScrapedAt: null })
     expect(out.byPlaceKind).toMatchObject({ retail: 1, distributor: 2 })
   })
 })

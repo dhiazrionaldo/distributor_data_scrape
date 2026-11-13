@@ -87,25 +87,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
         {isCustomer ? 'Customer MG' : 'Prospek'}
       </span>
 
-      <div className="mb-3">
-        <p className="text-[12px] text-muted-foreground">
-          {ORIGIN_LABEL[marker.origin]}
-          {marker.placeId !== null && marker.origin !== 'scrape' && (
-            <> · juga ditemukan melalui scraping</>
-          )}
-          {/* `!== null`, not truthiness: 0 m is a real distance for a
-              co-located place and customer, and a truthy test would hide
-              exactly the closest, most certain matches. */}
-          {marker.matchMetres !== null && (
-            <> · dicocokkan dengan hasil scraping, {Math.round(marker.matchMetres)} m</>
-          )}
-        </p>
-        {/* The match state describes a place-to-customer match, so a
-            customer with no scraped place has no match to report. */}
-        {marker.placeId !== null && (
-          <p className="text-[12px] text-muted-foreground">{STATE_LABEL[marker.state]}</p>
-        )}
-      </div>
+      
 
       {/* Prospects only: a customer card is about the customer, and there is
           no scrape row behind it to judge. Kept apart from the keyword guess
@@ -139,7 +121,7 @@ function MarkerDetail({ marker }: { marker: Marker }) {
       <Field label="Alamat" value={marker.address} />
       <Field label="Wilayah" value={regionLabel(marker)} />
       <Field label="Kota" value={marker.city} />
-      <Field label="Kode Customer" value={marker.customerCode} mono />
+      <Field label="Kode Distributor" value={marker.customerCode} mono />
       <Field label="Telepon" value={marker.phone} mono />
       <Field
         label="Rating"
@@ -209,14 +191,18 @@ function AreaDetail({
             color: 'var(--color-marker-prospect)',
           }}
         >
-          {nf.format(area.prospects)} usaha kaca, belum ada Customer MG.
+          {nf.format(area.prospects)} usaha kaca, belum ada Distributor MG.
         </p>
       )}
 
       {/* Prospects lead, matching what the shading encodes. */}
-      <div className="mb-4 grid grid-cols-3 gap-2 text-center">
+      {/* "Prospek" is distributor openings only — MG sells to distributors —
+          so the processors on the same map get their own figure rather than
+          disappearing from the area's numbers. */}
+      <div className="mb-4 grid grid-cols-4 gap-2 text-center">
         <Stat label="Prospek" value={nf.format(area.prospects)} />
-        <Stat label="Customer" value={nf.format(area.customers)} />
+        <Stat label="Prosesor" value={nf.format(area.processors)} />
+        <Stat label="Distributor" value={nf.format(area.customers)} />
         <Stat label="Cakupan" value={`${coverage}%`} />
       </div>
 

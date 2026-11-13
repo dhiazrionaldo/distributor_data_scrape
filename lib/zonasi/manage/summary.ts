@@ -12,7 +12,7 @@ import {
 } from '@/lib/zonasi/matchState'
 import { isManual } from './records'
 import { hiddenFromMap, type VisitVerdict } from '@/lib/zonasi/visit/verdict'
-import { isProspectOnMap } from '@/lib/zonasi/mapProspect'
+import { isProspectOnMap, countsAsProspect, tradeOf, type Trade } from '@/lib/zonasi/mapProspect'
 import type { BusinessType } from '@/lib/zonasi/score/contract'
 
 export type LocationState = 'exact' | 'approximate' | 'city' | 'missing'
@@ -90,11 +90,13 @@ export interface PlaceSummary {
   retail: number
   unknown: number
   /**
-   * Drawn as a prospect on the map. The rule is `isProspectOnMap`, shared with
-   * `query/zones.ts`, so there is nothing to mirror — it used to apply only
-   * the match state and so counted 2.103 against the map's 1.438.
+   * Distributor openings, the same number the area cards call "prospek". The
+   * rule is shared with `query/zones.ts`, so there is nothing to mirror — it
+   * used to apply only the match state and counted 2.103 against the map.
    */
   prospects: number
+  /** Processors: on the map and worth visiting, but not openings. */
+  processors: number
   /** Human-confirmed as an MGF customer. */
   customer: number
   /** Human-confirmed as not a customer. */
@@ -123,7 +125,8 @@ export function summarizePlaces(
 ): PlaceSummary {
   const out: PlaceSummary = {
     total: rows.length, distributor: 0, processor: 0, retail: 0, unknown: 0,
-    prospects: 0, customer: 0, rejected: 0, belum: 0, suggested: 0, offTarget: 0,
+    prospects: 0, processors: 0, customer: 0, rejected: 0, belum: 0, suggested: 0,
+    offTarget: 0,
   }
   for (const r of rows) {
     out[r.kind]++
@@ -132,17 +135,20 @@ export function summarizePlaces(
     if (state === 'prospect-rejected') out.rejected++
     if (isUndecided(state)) out.belum++
     if (isSuggestion(state)) out.suggested++
-    if (isProspectOnMap(
+    const shown = isProspectOnMap(
       r.kind, state, rulings.get(r.placeId)?.verdict ?? null,
       scores.get(r.placeId)?.businessType ?? null,
-    )) out.prospects++
+    )
+    const trade = tradeOf(r.kind, scores.get(r.placeId)?.businessType ?? null)
+    if (shown && countsAsProspect(trade)) out.prospects++
+    else if (shown) out.processors++
     else if (!isCustomerState(state)) out.offTarget++
   }
   return out
 }
 
 /** URL values for the card filters on /manage/places. */
-export const PLACE_TAGS = ['prospek', 'customer', 'saran', 'belum', 'bukan'] as const
+export const PLACE_TAGS = ['prospek', 'prosesor', 'customer', 'saran', 'belum', 'bukan'] as const
 
 export function filterPlaces<T extends SummarizablePlace>(
   rows: T[], tag: string, matches: Map<string, MatchRow>, customerIds: Set<number>,
@@ -150,11 +156,14 @@ export function filterPlaces<T extends SummarizablePlace>(
 ): T[] {
   const stateOf = (r: T) =>
     markerStateOf(matches.get(r.placeId), (id) => customerIds.has(id))
+  const shownAs = (r: T, trade: Trade) => {
+    const businessType = scores.get(r.placeId)?.businessType ?? null
+    return isProspectOnMap(r.kind, stateOf(r), rulings.get(r.placeId)?.verdict ?? null, businessType)
+      && tradeOf(r.kind, businessType) === trade
+  }
   switch (tag) {
-    case 'prospek': return rows.filter((r) => isProspectOnMap(
-      r.kind, stateOf(r), rulings.get(r.placeId)?.verdict ?? null,
-      scores.get(r.placeId)?.businessType ?? null,
-    ))
+    case 'prospek': return rows.filter((r) => shownAs(r, 'distributor'))
+    case 'prosesor': return rows.filter((r) => shownAs(r, 'processor'))
     case 'saran': return rows.filter((r) => isSuggestion(stateOf(r)))
     case 'customer': return rows.filter((r) => stateOf(r) === 'customer-confirmed')
     case 'bukan': return rows.filter((r) => stateOf(r) === 'prospect-rejected')

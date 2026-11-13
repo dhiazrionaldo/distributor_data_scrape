@@ -503,11 +503,15 @@ function ZonasiScreenInner({ initialData, canManage }: { initialData: ZonesPaylo
           <aside
             className={
               'detail-pane absolute bottom-3 right-3 top-3 z-20 flex min-h-0 flex-col overflow-hidden ' +
-              'w-[min(340px,calc(80vw-12px))] rounded-lg border border-border bg-card shadow-lg'
+              // 400px, not 340: the list's three tab labels — the longest is
+              // "Prospek Distributor" — need about 390px of row before they
+              // start truncating. The viewport clamp still wins on a phone.
+              'w-[min(400px,calc(80vw-12px))] rounded-lg border border-border bg-card shadow-lg'
             }
           >
             {/* Stays mounted under the details so Back lands on the same tab.
-                Keyed by area: a different area starts on Prospek, at the top. */}
+                Keyed by area: a different area starts on the first tab, at
+                the top. */}
             {listArea && listOpen && (
               <div className="min-h-0 flex-1" hidden={pane.content !== 'list'}>
                 <AreaListCard

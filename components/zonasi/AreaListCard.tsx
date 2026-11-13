@@ -4,15 +4,46 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { KIND_LABEL } from '@/components/manage/labels'
+import { BUSINESS_TYPE_LABEL, scoreBand } from '@/lib/zonasi/score/contract'
 import { areaByCode } from '@/lib/zonasi/geo/areas'
-import { buildAreaList } from '@/lib/zonasi/client/areaList'
+import { buildAreaList, splitProspectsByTrade } from '@/lib/zonasi/client/areaList'
 import type { Marker } from '@/lib/zonasi/query/summarize'
 import type { Area, AreaLevel } from '@/lib/zonasi/types'
 import { MapsLink } from './MapsLink'
 
 const nf = new Intl.NumberFormat('id-ID')
 
-type Tab = 'prospect' | 'customer'
+/**
+ * The tabs the card shows.
+ *
+ * `splitProspectsByTrade` also returns an `other` group — retail and unknown —
+ * and there is no tab for it because it arrives empty: `buildZonesPayload`
+ * stops making markers for the trades this business does not sell to, so the
+ * tab counts here and the prospect totals on the area cards are the same
+ * numbers rather than two views that have to be reconciled by eye.
+ */
+type Tab = 'distributor' | 'processor' | 'customer'
+
+const TABS = ['distributor', 'processor', 'customer'] as const
+
+/** What each tab is called, and the noun its empty state reads with. */
+const TAB_LABEL: Record<Tab, string> = {
+  distributor: 'Prospek Distributor',
+  processor: 'Prosesor',
+  // The customers of this business are its distributors, so the tab is named
+  // for what they are rather than for the table they live in.
+  customer: 'Distributor',
+}
+
+const TAB_NOUN: Record<Tab, string> = {
+  distributor: 'prospek distributor',
+  processor: 'prosesor',
+  customer: 'distributor',
+}
+
+function emptyRecord<T>(value: () => T): Record<Tab, T> {
+  return { distributor: value(), processor: value(), customer: value() }
+}
 
 /**
  * Every company in the open area, one tab per side of the channel.
@@ -32,18 +63,26 @@ export function AreaListCard({
   markers: Marker[]
   /** False while details are shown in the card's place. */
   active: boolean
-  hiddenByFilter: Record<Tab, boolean>
+  /** One flag per side of the channel: the three prospect tabs share one. */
+  hiddenByFilter: { prospect: boolean; customer: boolean }
   onSelect: (id: string) => void
   onClose: () => void
 }) {
   const list = useMemo(() => buildAreaList(markers), [markers])
-  const [tab, setTab] = useState<Tab>('prospect')
-  const scrollTop = useRef<Record<Tab, number>>({ prospect: 0, customer: 0 })
-  const scrollers = useRef<Record<Tab, HTMLDivElement | null>>({ prospect: null, customer: null })
+  const trade = useMemo(() => splitProspectsByTrade(list.prospects), [list.prospects])
+  const rows: Record<Tab, Marker[]> = {
+    distributor: trade.distributor,
+    processor: trade.processor,
+    customer: list.customers,
+  }
+
+  const [tab, setTab] = useState<Tab>('distributor')
+  const scrollTop = useRef<Record<Tab, number>>(emptyRecord(() => 0))
+  const scrollers = useRef<Record<Tab, HTMLDivElement | null>>(emptyRecord(() => null))
 
   useLayoutEffect(() => {
     if (!active) return
-    for (const t of ['prospect', 'customer'] as const) {
+    for (const t of TABS) {
       const el = scrollers.current[t]
       if (el) el.scrollTop = scrollTop.current[t]
     }
@@ -51,8 +90,9 @@ export function AreaListCard({
 
   const panel = (t: Tab, rows: Marker[]) => (
     <TabsContent
+      key={t}
       value={t}
-      // Each tab keeps its own scroll position when the other is picked.
+      // Each tab keeps its own scroll position when another is picked.
       keepMounted
       className="min-h-0"
     >
@@ -63,9 +103,9 @@ export function AreaListCard({
       >
         {rows.length === 0 ? (
           <p className="px-1 py-6 text-center text-sm text-muted-foreground">
-            {hiddenByFilter[t]
-              ? `${t === 'prospect' ? 'Prospek' : 'Customer'} disembunyikan oleh filter.`
-              : `Belum ada ${t === 'prospect' ? 'prospek' : 'customer'} di wilayah ini.`}
+            {hiddenByFilter[t === 'customer' ? 'customer' : 'prospect']
+              ? `${TAB_LABEL[t]} disembunyikan oleh filter.`
+              : `Belum ada ${TAB_NOUN[t]} di wilayah ini.`}
           </p>
         ) : (
           <ul className="divide-y divide-border">
@@ -104,18 +144,17 @@ export function AreaListCard({
       >
         <div className="px-3">
           <TabsList className="w-full">
-            <TabsTrigger value="prospect">
-              Prospek
-              <span className="font-mono text-[11px] text-muted-foreground">{nf.format(list.prospects.length)}</span>
-            </TabsTrigger>
-            <TabsTrigger value="customer">
-              Customer
-              <span className="font-mono text-[11px] text-muted-foreground">{nf.format(list.customers.length)}</span>
-            </TabsTrigger>
+            {TABS.map((t) => (
+              <TabsTrigger key={t} value={t} className="min-w-0">
+                <span className="truncate">{TAB_LABEL[t]}</span>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {nf.format(rows[t].length)}
+                </span>
+              </TabsTrigger>
+            ))}
           </TabsList>
         </div>
-        {panel('prospect', list.prospects)}
-        {panel('customer', list.customers)}
+        {TABS.map((t) => panel(t, rows[t]))}
       </Tabs>
     </div>
   )
@@ -127,9 +166,19 @@ function Row({
   const isCustomer = marker.kind === 'customer'
   const regionCode = childLevel === 'kecamatan' ? marker.kecCode : marker.kabCode
   const region = (regionCode ? areaByCode(regionCode)?.name : null) ?? marker.city
+  const score = isCustomer ? null : marker.score
+  // The trade a row names is whichever source actually judged it. The AI reads
+  // the name, the Google categories and the review count together and
+  // disagrees with the scraped kind on about a fifth of prospects, so showing
+  // both would put two conflicting trades on one line.
+  const scrapedKind = marker.placeKind && marker.placeKind !== 'unknown'
+    ? KIND_LABEL[marker.placeKind]
+    : null
   const tag = isCustomer
     ? marker.customerCode
-    : marker.placeKind && marker.placeKind !== 'unknown' ? KIND_LABEL[marker.placeKind] : null
+    : score
+      ? BUSINESS_TYPE_LABEL[score.businessType]
+      : scrapedKind && `${scrapedKind} (hasil scraping)`
 
   return (
     <li className="flex items-center gap-1 rounded-md hover:bg-muted">
@@ -146,7 +195,22 @@ function Row({
           }}
         />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13px] font-medium">{marker.name}</span>
+          <span className="flex items-baseline gap-2">
+            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{marker.name}</span>
+            {/* Prospects only: a customer has no judgement to show, and an em
+                dash in its place would read as one that failed. The number
+                carries the band in its accessible name rather than in colour. */}
+            {!isCustomer && (
+              <span
+                className="shrink-0 font-mono text-[12px] font-medium tabular-nums"
+                aria-label={score
+                  ? `Kelayakan kunjungan ${score.visitScore} dari 100, ${scoreBand(score.visitScore)}`
+                  : 'Belum dinilai AI'}
+              >
+                {score ? score.visitScore : '—'}
+              </span>
+            )}
+          </span>
           <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
             {region && <span className="truncate">{region}</span>}
             {tag && (
