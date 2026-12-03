@@ -42,7 +42,7 @@ export interface Selection {
 export interface Filters {
   customer: boolean
   prospect: boolean
-  /** Origin toggles. Absent param means on, matching cust/pros. */
+  /** Origin toggles. Absent param means on. */
   erp: boolean
   visit: boolean
   manual: boolean
@@ -60,8 +60,10 @@ export function useZonasiState() {
   const params = useSearchParams()
 
   const filters = useMemo<Filters>(() => ({
-    customer: params.get('cust') !== '0',
-    prospect: params.get('pros') !== '0',
+    // Category controls are retired. Old URLs must not hide points through
+    // a filter that the user can no longer see or change.
+    customer: true,
+    prospect: true,
     erp: params.get('erp') !== '0',
     visit: params.get('visit') !== '0',
     manual: params.get('manual') !== '0',

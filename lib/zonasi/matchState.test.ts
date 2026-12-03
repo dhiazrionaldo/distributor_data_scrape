@@ -7,7 +7,10 @@ import {
 } from './matchState'
 
 function match(over: Partial<MatchRow> = {}): MatchRow {
-  return { placeId: 'p1', customerId: 7, score: 0.9, status: 'auto', decidedAt: null, ...over }
+  return {
+    placeId: 'p1', customerId: 7, score: 0.9, status: 'auto',
+    decidedAt: null, reason: null, ...over,
+  }
 }
 const exists = (id: number) => id === 7
 const noneExist = () => false
@@ -108,10 +111,10 @@ describe('STATE_LABEL', () => {
       'prospect-rejected', 'prospect-none',
     ]
     for (const s of states) expect(STATE_LABEL[s].length).toBeGreaterThan(0)
-    expect(STATE_LABEL['customer-confirmed']).toBe('Customer (dikonfirmasi)')
-    expect(STATE_LABEL['customer-auto']).toBe('Saran mesin, belum diputuskan')
-    expect(STATE_LABEL['customer-review']).toBe('Minta dilihat')
-    expect(STATE_LABEL['prospect-rejected']).toBe('Bukan customer')
-    expect(STATE_LABEL['prospect-none']).toBe('Prospek, belum ada keputusan')
+    expect(STATE_LABEL['customer-confirmed']).toBe('Kecocokan toko sudah dikonfirmasi')
+    expect(STATE_LABEL['customer-auto']).toBe('Kemungkinan toko yang sama — belum dikonfirmasi')
+    expect(STATE_LABEL['customer-review']).toBe('Perlu dicek apakah ini toko yang sama')
+    expect(STATE_LABEL['prospect-rejected']).toBe('Sudah diperiksa: bukan toko yang dicocokkan')
+    expect(STATE_LABEL['prospect-none']).toBe('Belum dicocokkan dengan data ERP atau kunjungan')
   })
 })

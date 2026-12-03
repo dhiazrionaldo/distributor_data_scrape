@@ -32,9 +32,9 @@ describe('normalizeCompanyName', () => {
 })
 
 describe('readCustomers', () => {
-  it('collapses 455 data rows to 454 unique customers', async () => {
+  it('collapses 1197 data rows to 730 unique customers', async () => {
     const rows = await readCustomers(FIXTURE)
-    expect(rows).toHaveLength(454)
+    expect(rows).toHaveLength(730)
   })
 
   it('ignores trailing format-only rows', async () => {
@@ -49,7 +49,7 @@ describe('readCustomers', () => {
     const rows = await readCustomers(FIXTURE)
     const codes = rows.map((r) => r.code)
     expect(new Set(codes).size).toBe(codes.length)
-    // 454 codes but only 280 distinct names — one buyer trades under the same
+    // 730 codes but only 581 distinct names — one buyer trades under the same
     // name from several branches, so names are not unique.
     expect(new Set(rows.map((r) => r.name)).size).toBeLessThan(codes.length)
   })
@@ -60,27 +60,36 @@ describe('readCustomers', () => {
     expect(unresolved.map((r) => r.name)).toEqual([])
   })
 
-  it('resolves the pre-2002 "Irian Jaya" region name', async () => {
+  /**
+   * The 2026-11 export added seven rows whose Region Name is a town, not a
+   * province — "Curup", "Masamba", "Luwuk" — and each of them stopped the
+   * whole ingest with a throw until `provinceOf` learned to ask the regency
+   * index. The alias mechanics are unit-tested in `kota.test.ts`; this is the
+   * anchor on the real file.
+   */
+  it('resolves a row whose region names a town rather than a province', async () => {
     const rows = await readCustomers(FIXTURE)
-    const jayapura = rows.filter((r) => r.city === 'JAYAPURA')
-    expect(jayapura.length).toBeGreaterThan(0)
-    for (const r of jayapura) expect(r.provinceCode).toBe('papua')
+    const byCode = new Map(rows.map((r) => [r.code, r]))
+    expect(byCode.get('0001214878')?.provinceCode).toBe('bengkulu')      // CURUP
+    expect(byCode.get('0001216515')?.provinceCode).toBe('jambi')         // MUARA BUNGO
+    expect(byCode.get('0001220650')?.provinceCode).toBe('sulawesi-tengah') // LUWUK
+    expect(byCode.get('0001218971')?.provinceCode).toBe('sulawesi-selatan') // MASAMBA
   })
 
   it('parses a known row completely', async () => {
     const rows = await readCustomers(FIXTURE)
-    const c = rows.find((r) => r.code === '1100008')!
+    const c = rows.find((r) => r.code === '1101402')!
     expect(c).toBeDefined()
     expect(c.title).toBe('PT')
-    expect(c.name).toBe('CATURADITYA SENTOSA')
-    expect(c.city).toBe('JAKARTA TIMUR')
-    expect(c.phone).toBe('2146826456')
-    expect(c.postal).toBe('13930')
+    expect(c.name).toBe('BAHTERA ANUGERAH PERKASA')
+    expect(c.city).toBe('JAKARTA UTARA')
+    expect(c.phone).toBe('021-45840780')
+    expect(c.postal).toBe('14450')
   })
 
   it('represents missing optional fields as null, never empty string', async () => {
     const rows = await readCustomers(FIXTURE)
-    // 51 customers have no phone and 21 no postal code.
+    // 506 customers have no phone and 530 no postal code.
     const noPhone = rows.filter((r) => r.phone === null)
     expect(noPhone.length).toBeGreaterThan(0)
     for (const r of rows) {

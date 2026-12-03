@@ -196,12 +196,8 @@ function AreaDetail({
       )}
 
       {/* Prospects lead, matching what the shading encodes. */}
-      {/* "Prospek" is distributor openings only — MG sells to distributors —
-          so the processors on the same map get their own figure rather than
-          disappearing from the area's numbers. */}
-      <div className="mb-4 grid grid-cols-4 gap-2 text-center">
+      <div className="mb-4 grid grid-cols-3 gap-2 text-center">
         <Stat label="Prospek" value={nf.format(area.prospects)} />
-        <Stat label="Prosesor" value={nf.format(area.processors)} />
         <Stat label="Distributor" value={nf.format(area.customers)} />
         <Stat label="Cakupan" value={`${coverage}%`} />
       </div>

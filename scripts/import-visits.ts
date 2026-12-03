@@ -2,7 +2,7 @@
  * Import marketing-visit customers from MySQL into data/zonasi.db.
  *
  *   npm run import:visits -- --dry-run     classify and report, write nothing
- *   npm run import:visits                  refuses: the write path is Task 8
+ *   npm run import:visits                  save to the local map database
  *
  * Either way the CSV report is written first. Read-only against MySQL. See
  * docs/superpowers/specs/2026-10-07-marketing-visit-import-design.md
@@ -10,6 +10,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import mysql from 'mysql2/promise'
+import { DatabaseSync } from 'node:sqlite'
+import { applyVisits } from '@/lib/zonasi/ingest/applyVisits'
 import { openDb, migrate, listCustomers, listPlaces, listAreas } from '@/lib/zonasi/db/repository'
 import { locate } from '@/lib/zonasi/geo/locate'
 import { areaByCode } from '@/lib/zonasi/geo/areas'
@@ -62,8 +64,7 @@ async function readVisits(): Promise<VisitRow[]> {
     connectTimeout: 15000,
   })
   try {
-    // Turns "read-only by convention" into a guarantee on a server we do not own.
-    await conn.query('SET SESSION TRANSACTION READ ONLY')
+    // SELECT only. Read-only permissions are enforced by the MySQL account.
     const [rows] = await conn.query(SQL)
     return (rows as Record<string, unknown>[]).map((r) => ({
       extId: Number(r.ext_id),
@@ -95,8 +96,14 @@ export interface Decided {
 }
 
 async function main(): Promise<void> {
-  const db = openDb()
-  migrate(db)
+  const dbArg = args.indexOf('--db')
+  if (dbArg !== -1 && (!args[dbArg + 1] || args[dbArg + 1].startsWith('--'))) {
+    throw new Error('--db requires a local database path')
+  }
+  const dbPath = path.resolve(args[dbArg + 1] && dbArg !== -1 ? args[dbArg + 1] : 'data/zonasi.db')
+  const db = dryRun ? new DatabaseSync(dbPath, { readOnly: true }) : openDb(dbPath)
+  try {
+  if (!dryRun) migrate(db)
 
   const areas = listAreas(db)
   const regencyIndex = buildRegencyIndex(
@@ -177,14 +184,18 @@ async function main(): Promise<void> {
 BERHENTI: tingkat bentrok melewati batas ${(MAX_CONFLICT_RATE * 100).toFixed(0)}%.`)
     console.error('Ada yang berubah di hulu. Periksa CSV dulu.')
     console.error('Kalau memang disengaja: npm run import:visits -- --ignore-tripwire')
-    process.exit(1)
+    throw new Error('Visit import stopped by coordinate conflict tripwire')
   }
 
   if (dryRun) {
     console.log('\n--dry-run: tidak ada perubahan yang ditulis ke database.')
     return
   }
-  throw new Error('penerapan belum diimplementasikan — lihat Task 8')
+  const result = applyVisits(db, decided)
+  console.log(`\nDisimpan lokal: ${nf.format(result.imported)} kunjungan, ${nf.format(result.linked)} tautan, ${nf.format(result.unplaced)} belum punya koordinat.`)
+  } finally {
+    db.close()
+  }
 }
 
 /** Prints the summary. Returns true when the conflict-rate tripwire fired. */

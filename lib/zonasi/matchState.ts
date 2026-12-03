@@ -72,9 +72,9 @@ export function isUndecided(s: MarkerState): boolean {
 }
 
 export const STATE_LABEL: Record<MarkerState, string> = {
-  'customer-confirmed': 'Customer (dikonfirmasi)',
-  'customer-auto': 'Saran mesin, belum diputuskan',
-  'customer-review': 'Minta dilihat',
-  'prospect-rejected': 'Bukan customer',
-  'prospect-none': 'Prospek, belum ada keputusan',
+  'customer-confirmed': 'Kecocokan toko sudah dikonfirmasi',
+  'customer-auto': 'Kemungkinan toko yang sama — belum dikonfirmasi',
+  'customer-review': 'Perlu dicek apakah ini toko yang sama',
+  'prospect-rejected': 'Sudah diperiksa: bukan toko yang dicocokkan',
+  'prospect-none': 'Belum dicocokkan dengan data ERP atau kunjungan',
 }

@@ -4,9 +4,8 @@
  *
  * Deriving it means the value cannot drift out of step with reality, and it
  * needs no migration. SAP codes are numeric and hand-created rows use `M-`,
- * so those two cannot collide. The visit import has not run yet: it is
- * expected to use `no_toko` verbatim (`MT` + 6 digits) but that is unverified
- * until real rows exist, so `MT` is assumed distinct from `M-`, not known.
+ * so those two cannot collide. Visits use `no_toko` verbatim (MT-prefixed
+ * numeric codes), validated by the importer before any local writes.
  *
  * No runtime imports, deliberately. The client components that import from
  * here (CustomerTable, DetailPanel, FilterRail) are bundled for the browser

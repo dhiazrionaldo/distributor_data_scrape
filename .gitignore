@@ -45,3 +45,6 @@ next-env.d.ts
 
 # geo build scratch (283MB of shapefiles)
 /.geo-build
+
+# Private deployment packages (contain environment secrets and database)
+/.deploy

@@ -10,6 +10,7 @@ import type { Located } from '@/lib/zonasi/geo/locate'
 import type { LocatedKind } from '@/lib/zonasi/types'
 import { normalizeCompanyName, type RawCustomer } from '@/lib/zonasi/ingest/customers'
 import { metresBetween, SAME_SITE_METRES, tokenSetScore, AUTO_THRESHOLD } from '@/lib/zonasi/match/link'
+import { kabKey } from './kota'
 
 /** Rough land-and-water envelope for Indonesia. Wide on purpose: this rejects
  *  gross errors (a lost minus sign), not near-coast imprecision. */
@@ -53,33 +54,8 @@ export function readCoord(
   return { lat: y, lng: x }
 }
 
-/**
- * A comparison key for an Indonesian regency name.
- *
- * MySQL writes "KABUPATEN PANGKAJENE DAN KEPULAUAN" where `areas` writes
- * "Pangkajene Kepulauan", and "KABUPATEN MUKOMUKO" where `areas` writes
- * "Muko Muko". Dropping the tier prefix, the connective DAN and all spacing
- * makes both pairs agree.
- *
- * KABUPATEN and KAB prefixes are stripped entirely. KOTA is preserved because
- * a city and its surrounding kabupaten are different regencies (e.g., "KOTA
- * BEKASI" and "KABUPATEN BEKASI" must remain distinct). KOTA ADMINISTRASI is
- * normalized to KOTA so DKI cities match (MySQL: "KOTA JAKARTA TIMUR", areas:
- * "Kota Administrasi Jakarta Timur").
- */
-export function kabKey(raw: string): string {
-  const upper = String(raw).toUpperCase()
-    .replace(/[^A-Z0-9]+/g, ' ')
-    .trim()
-  const withoutTier = upper
-    .replace(/^KABUPATEN\s+/, '')
-    .replace(/^KAB\s+/, '')
-    .replace(/^KOTA\s+ADMINISTRASI\s+/, 'KOTA ')
-  return withoutTier
-    .split(' ')
-    .filter((tok) => tok !== 'DAN' && tok.length > 0)
-    .join('')
-}
+
+export { kabKey }
 
 /** Regency key -> province code, built once from the `areas` table. */
 export function buildRegencyIndex(

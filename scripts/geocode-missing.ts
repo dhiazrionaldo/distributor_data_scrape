@@ -7,6 +7,11 @@
  *   npm run geocode:missing -- --apply --via-places
  *                                        use Places Text Search instead of
  *                                        Geocoding (far more expensive)
+ *   npm run geocode:missing -- --apply --from-city
+ *                                        spend nothing: copy a point from
+ *                                        another row describing the same
+ *                                        business, else place at the centre of
+ *                                        the kabupaten the city names
  *
  * Reporting is the default because this command spends real money, the same
  * reasoning `dedupe:customers` uses for deleting rows: the safe default for an
@@ -28,6 +33,9 @@ import {
 } from '@/lib/zonasi/db/repository'
 import { geocodeCustomers, GeocodeConfigError } from '@/lib/zonasi/ingest/geocode'
 import { locate } from '@/lib/zonasi/geo/locate'
+import { buildKabIndex } from '@/lib/zonasi/ingest/kota'
+import { planOfflinePlacement, type TwinSource } from '@/lib/zonasi/ingest/offlinePoint'
+import { canonicalNameKey } from '@/lib/zonasi/match/duplicates'
 
 /** Google Geocoding list price, USD per 1000 requests. Verify before relying on it. */
 const GEOCODING_USD_PER_1000 = 5
@@ -37,61 +45,6 @@ const apply = args.includes('--apply')
 const viaPlaces = args.includes('--via-places')
 const fromCity = args.includes('--from-city')
 const resetCentroid = args.includes('--reset-centroid')
-
-/**
- * Strip the administrative prefix so an ERP/visit `city` can meet the area
- * vocabulary's own spelling. Measured against the 85 rows that needed it:
- * exact matching alone resolved 51, and this normalisation takes it to 83.
- * `KOTA JAKARTA TIMUR` has to reach `KOTA ADMINISTRASI JAKARTA TIMUR`, and
- * `KABUPATEN BOGOR` has to reach `BOGOR` without colliding with `KOTA BOGOR`
- * — which is why callers try the exact name first and only then this.
- */
-function bareAreaName(raw: string): string {
-  return raw
-    .trim().toUpperCase()
-    .replace(/^(KOTA ADMINISTRASI|KOTA ADM\.?|KOTA|KABUPATEN|KAB\.?)\s+/, '')
-    .replace(/\bDAN\b/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-/**
- * Place a row at the centre of the kabupaten its `city` names, with no API call.
- *
- * The honesty cost is specific and worth stating: `kab_code` afterwards is real
- * information, taken from `city`, but `kec_code` is a placement artifact — every
- * row in one kabupaten lands in whichever kecamatan contains that kabupaten's
- * centre. The row is marked `geocode_status = 'city_centroid'` so anything that
- * cares can tell, and prospect matching must not treat such a kecamatan as a
- * location. It is the same trade `geocodeCustomers` already makes when an
- * address will not resolve: a centroid is honest imprecision, and dropping the
- * customer off the map is not.
- */
-function cityCentre(
-  city: string, byExact: Map<string, { name: string; bbox: readonly number[] }[]>,
-  byBare: Map<string, { name: string; bbox: readonly number[] }[]>,
-): { lat: number; lng: number } | null {
-  const exact = byExact.get(city.trim().toUpperCase())
-  if (exact?.length === 1) {
-    const [w, s, e, n] = exact[0].bbox
-    return { lng: (w + e) / 2, lat: (s + n) / 2 }
-  }
-
-  let bare = byBare.get(bareAreaName(city)) ?? []
-  // The administrative prefix is information, so use it instead of discarding
-  // it and then refusing the ambiguity that discarding created: `KABUPATEN
-  // BOGOR` and `KOTA BOGOR` both reduce to `BOGOR`, and they are two different
-  // places. A source that says KABUPATEN cannot mean the KOTA candidate.
-  const isKota = /^KOTA\b/.test(city.trim().toUpperCase())
-  if (bare.length > 1) {
-    const sameKind = bare.filter((a) => /^KOTA\b/.test(a.name.trim().toUpperCase()) === isKota)
-    if (sameKind.length === 1) bare = sameKind
-  }
-  // Still ambiguous: refuse rather than pick one.
-  if (bare.length !== 1) return null
-  const [w, s, e, n] = bare[0].bbox
-  return { lng: (w + e) / 2, lat: (s + n) / 2 }
-}
 
 function dbPath(): string | undefined {
   const i = args.indexOf('--db')
@@ -155,32 +108,60 @@ async function main(): Promise<void> {
   }
 
   if (fromCity) {
-    const kab = listAreas(db).filter((a) => a.level === 'kabupaten')
-    const byExact = new Map<string, typeof kab>()
-    const byBare = new Map<string, typeof kab>()
-    for (const a of kab) {
-      const e = a.name.trim().toUpperCase()
-      const b = bareAreaName(a.name)
-      byExact.set(e, [...(byExact.get(e) ?? []), a])
-      byBare.set(b, [...(byBare.get(b) ?? []), a])
+    const index = buildKabIndex(listAreas(db))
+
+    // Rows that already hold a point are the only ones able to lend one.
+    const twinsByName = new Map<string, TwinSource[]>()
+    for (const c of before) {
+      if (c.lat === null || c.lng === null) continue
+      const k = canonicalNameKey(c.nameNorm)
+      twinsByName.set(k, [...(twinsByName.get(k) ?? []), {
+        code: c.code, lat: c.lat, lng: c.lng,
+        geocodeStatus: c.geocodeStatus, kabCode: c.kabCode,
+      }])
     }
 
-    let placed = 0
+    const tally = { twin: 0, centroid: 0, kabupaten: 0, province: 0 }
     const unresolved: string[] = []
     for (const c of pending) {
-      const centre = cityCentre(c.city, byExact, byBare)
-      if (!centre) { unresolved.push(`${c.code} (${c.city})`); continue }
-      setCustomerGeocode(db, c.code, { ...centre, status: 'city_centroid' })
-      setCustomerLocation(db, c.code, locate(centre.lng, centre.lat))
-      placed++
+      const plan = planOfflinePlacement(
+        c, index, twinsByName.get(canonicalNameKey(c.nameNorm)) ?? [])
+
+      if (plan.kind === 'twin') {
+        // A copied point is a real coordinate but not an independent one, so
+        // it is recorded as 'approximate': good enough for the kecamatan gate
+        // at 250 m, never mistaken for a geocoder finding the building.
+        setCustomerGeocode(db, c.code, { lat: plan.lat, lng: plan.lng, status: 'approximate' })
+        setCustomerLocation(db, c.code, locate(plan.lng, plan.lat))
+        tally.twin++
+      } else if (plan.kind === 'centroid') {
+        setCustomerGeocode(db, c.code, { lat: plan.lat, lng: plan.lng, status: 'city_centroid' })
+        setCustomerLocation(db, c.code, locate(plan.lng, plan.lat))
+        tally.centroid++
+      } else if (plan.kind === 'kabupaten') {
+        // No honest point, but the regency itself is real information and the
+        // prospect matcher's kabupaten gate asks for nothing more. The null
+        // province keeps the one the ingest established.
+        setCustomerLocation(db, c.code, {
+          provinceCode: null, kabCode: plan.kabCode, kecCode: null, located: 'none',
+        })
+        tally.kabupaten++
+      } else {
+        tally.province++
+        unresolved.push(`${c.code} (${c.city})`)
+      }
     }
 
     const after = listCustomers(db).filter((c) => pending.some((p) => p.code === c.code))
-    console.log(`\nditempatkan di pusat kabupaten=${placed} dari ${pending.length}`)
-    console.log(`kecamatan terisi=${after.filter((c) => c.kecCode !== null).length}`)
-    console.log(`  semuanya bertanda geocode_status='city_centroid' — kab_code benar, kec_code artefak penempatan`)
+    console.log(`\ntitik disalin dari baris kembar=${tally.twin}  (geocode_status='approximate')`)
+    console.log(`ditempatkan di pusat kabupaten=${tally.centroid}  (geocode_status='city_centroid')`)
+    console.log(`dapat kabupaten tanpa titik=${tally.kabupaten}  (kena gate kabupaten, tidak muncul di peta)`)
+    console.log(`cuma dapat provinsi=${tally.province}`)
+    console.log(`kabupaten terisi=${after.filter((c) => c.kabCode !== null).length} dari ${pending.length}`)
+    console.log(`  kec_code dari sebuah centroid itu artefak penempatan, bukan lokasi`)
     if (unresolved.length) {
-      console.log(`tidak terselesaikan=${unresolved.length}: ${unresolved.join(', ')}`)
+      console.log(`tidak terselesaikan=${unresolved.length}: ${unresolved.slice(0, 20).join(', ')}${
+        unresolved.length > 20 ? ` ... (+${unresolved.length - 20})` : ''}`)
     }
     console.log(
       '\nUntuk mengganti dengan geocode sungguhan nanti:' +

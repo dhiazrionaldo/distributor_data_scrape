@@ -3,12 +3,11 @@
 import Link from 'next/link'
 import type { AreaSummary, ZonesPayload } from '@/lib/zonasi/query/summarize'
 import type { Filters } from '@/lib/zonasi/client/useZones'
-import { binLabels } from '@/lib/zonasi/query/bins'
 import { childLevel } from '@/lib/zonasi/geo/areas'
 import type { AreaLevel } from '@/lib/zonasi/types'
 import { STATE_DASH } from './ZonaMap'
-import { ORIGIN_LABEL } from '@/lib/zonasi/origin'
-import { SettingsIcon } from 'lucide-react'
+import { ORIGIN_LABEL, originOf } from '@/lib/zonasi/origin'
+import { Download, SettingsIcon } from 'lucide-react'
 
 const nf = new Intl.NumberFormat('id-ID')
 
@@ -27,20 +26,17 @@ interface Props {
   reviewOpen: boolean
   /** A /manage session exists. Only changes where the button points. */
   canManage: boolean
-  onToggle: (key: 'cust' | 'pros' | 'erp' | 'visit' | 'manual' | 'scrape', on: boolean) => void
+  onToggle: (key: 'erp' | 'visit' | 'manual' | 'scrape', on: boolean) => void
   onArea: (code: string | null) => void
   onWhitespace: (on: boolean) => void
   onOpenReview: () => void
+  onExport: () => void
 }
 
 export function FilterRail({
   data, areas, level, filters, reviewOpen, canManage,
-  onToggle, onArea, onWhitespace, onOpenReview,
+  onToggle, onArea, onWhitespace, onOpenReview, onExport,
 }: Props) {
-  // Counts always reflect the full dataset so the two stay comparable when
-  // one category is switched off.
-  const customers = data.markers.filter((m) => m.kind === 'customer').length
-  const prospects = data.markers.filter((m) => m.kind === 'prospect').length
   // Marker counts, not customer counts. A customer linked to several scraped
   // places is drawn once per place, so ERP reads 124 against 121 ERP rows in
   // `customers`. Saying "marker" in the heading is what stops that reading as
@@ -53,34 +49,13 @@ export function FilterRail({
   // Whitespace is counted at the level on screen, never the payload's
   // province figure — below the national view those differ.
   const whitespaceCount = areas.filter((a) => a.whitespace).length
-  const labels = binLabels(level)
   const canDrill = childLevel(level) !== null
 
   return (
     <div className="flex flex-col gap-5">
       <section>
         <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Kategori
-        </h2>
-        <LegendRow
-          label="Customer"
-          count={customers}
-          on={filters.customer}
-          color="var(--color-marker-customer)"
-          onClick={() => onToggle('cust', !filters.customer)}
-        />
-        <LegendRow
-          label="Prospek"
-          count={prospects}
-          on={filters.prospect}
-          color="var(--color-marker-prospect)"
-          onClick={() => onToggle('pros', !filters.prospect)}
-        />
-      </section>
-
-      <section>
-        <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Asal data · marker
+          Asal data · jumlah titik
         </h2>
         <LegendRow
           label={ORIGIN_LABEL.erp}
@@ -125,23 +100,35 @@ export function FilterRail({
         </ul>
       </section>
 
-      <section>
+      {/* <section>
         <h2 className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-          Arti marker
+          Panduan titik peta
         </h2>
-        <ul className="space-y-1">
-          {/* Not "Dikonfirmasi": a solid ring is also every customer with
-              coordinates and no scraped place, which zones.ts:97 gives
-              state 'prospect-none' though no one confirmed anything. The
-              caption has to be true of both. */}
-          <MarkerKey label="Customer tanpa saran terbuka" />
-          <MarkerKey label="Saran mesin" dash={STATE_DASH['customer-auto']} />
-          <MarkerKey label="Minta dilihat" dash={STATE_DASH['customer-review']} />
-          <MarkerKey label="Kunjungan marketing" dot />
-          <MarkerKey label="Koordinat tebakan" thin />
+        <ul className="space-y-3">
+          <MarkerKey label="Sudah dikunjungi marketing" description="Titik kecil di tengah menandai data kunjungan." dot />
+          <MarkerKey label="Kemungkinan toko yang sama" description="Sistem menemukan kecocokan dengan hasil scraping. Belum dikonfirmasi." dash={STATE_DASH['customer-auto']} />
+          <MarkerKey label="Kecocokan perlu dicek" description="Pastikan kedua data memang milik toko yang sama." dash={STATE_DASH['customer-review']} />
+          <MarkerKey label="Lokasi perkiraan" description="Posisi di peta belum tentu tepat di lokasi toko." thin />
         </ul>
-      </section>
-
+      </section> */}
+      
+      {data.unplacedCustomers.length > 0 && (
+        <details className="text-[11px] leading-relaxed text-muted-foreground">
+          <summary className="cursor-pointer">
+            {nf.format(data.unplacedCustomers.length)} Customer belum punya koordinat
+          </summary>
+          <p className="my-2">Tidak tampil di peta. Periksa alamat atau koordinat di Data Management.</p>
+          <ul className="max-h-48 space-y-2 overflow-y-auto">
+            {data.unplacedCustomers.map(c => (
+              <li key={c.id}>
+                <span className="block font-medium">{c.name}</span>
+                {ORIGIN_LABEL[originOf(c.code)]} · {c.code} · {c.city}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      
       <button
         type="button"
         onClick={() => onWhitespace(!filters.whitespaceOnly)}
@@ -208,7 +195,18 @@ export function FilterRail({
             : undefined
         }
       >
-        Perlu review · {nf.format(data.reviewCount)}
+        Cek kecocokan data · {nf.format(data.reviewCount)}
+      </button>
+
+      {/* Not wired to the toggles above: the export dialog carries its own
+          province and origin lists, so what it downloads is what it shows. */}
+      <button
+        type="button"
+        onClick={onExport}
+        className="flex h-9 items-center justify-center rounded-md border border-border px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        <Download className="mr-2 h-4 w-4" />
+        Export Excel
       </button>
 
       {/* Always visible, so there is a way in without typing the URL. The
@@ -221,12 +219,6 @@ export function FilterRail({
         Data Management
       </Link>
 
-      {/* {data.unplacedCustomers.length > 0 && (
-        <p className="text-[11px] leading-relaxed text-muted-foreground">
-          {nf.format(data.unplacedCustomers.length)} Customer belum punya
-          koordinat dan tidak tampil di peta.
-        </p>
-      )} */}
     </div>
   )
 }
@@ -269,10 +261,10 @@ function ZoneKey({
  *  the stroke widths (2, or 1 for approximate), the halo stroke and fill
  *  tokens, and the centre dot (r 1.75). */
 function MarkerKey({
-  label, dash, dot = false, thin = false,
-}: { label: string; dash?: string; dot?: boolean; thin?: boolean }) {
+  label, description, dash, dot = false, thin = false,
+}: { label: string; description: string; dash?: string; dot?: boolean; thin?: boolean }) {
   return (
-    <li className="flex items-center gap-2 text-[12px]">
+    <li className="flex items-start gap-2 text-[12px]">
       <svg aria-hidden width="24" height="16" viewBox="0 0 24 16" className="shrink-0">
         <circle
           cx="12" cy="8" r="5.5"
@@ -283,7 +275,10 @@ function MarkerKey({
         />
         {dot && <circle cx="12" cy="8" r="1.75" fill="var(--color-marker-halo)" />}
       </svg>
-      {label}
+      <div>
+        <p className="font-medium">{label}</p>
+        <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">{description}</p>
+      </div>
     </li>
   )
 }

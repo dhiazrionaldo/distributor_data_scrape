@@ -1,32 +1,10 @@
-import type { BusinessType, MarkerScore } from '@/lib/zonasi/score/contract'
+import {
+  BUSINESS_TYPE_LABEL, scoreBand, type MarkerScore,
+} from '@/lib/zonasi/score/contract'
+import { shortDate } from '@/lib/zonasi/client/shortDate'
 
-const TYPE_LABEL: Record<BusinessType, string> = {
-  distributor: 'Distributor kaca',
-  processor: 'Prosesor kaca',
-  retail: 'Toko kaca',
-  not_glass: 'Kemungkinan bukan usaha kaca',
-}
-
-/** Word and number together, never colour alone: the band has to survive a
- *  greyscale print and a colour-blind reader. */
-function band(score: number): string {
-  if (score >= 70) return 'Prioritas tinggi'
-  if (score >= 40) return 'Prioritas sedang'
-  return 'Prioritas rendah'
-}
-
-const df = new Intl.DateTimeFormat('id-ID', {
-  day: 'numeric', month: 'short', year: 'numeric',
-})
-
-/** An unparseable timestamp must not take the card down with it: Intl throws
- *  a RangeError on an Invalid Date rather than returning a bad string. */
-export function scoredOn(iso: string | null | undefined): string | null {
-  // new Date(null) is the valid epoch, which would print "1 Jan 1970".
-  if (!iso) return null
-  const at = new Date(iso)
-  return Number.isNaN(at.getTime()) ? null : df.format(at)
-}
+/** Kept as a name of its own because this card's tests speak of scoring. */
+export const scoredOn = shortDate
 
 export function ProspectScore({ score }: { score: MarkerScore | null }) {
   if (!score) {
@@ -45,7 +23,7 @@ export function ProspectScore({ score }: { score: MarkerScore | null }) {
     >
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <span className="text-[13px] font-medium">
-          {TYPE_LABEL[score.businessType]}
+          {BUSINESS_TYPE_LABEL[score.businessType]}
         </span>
         <span className="font-mono text-[11px] text-muted-foreground">
           {score.typeConfidence}% yakin
@@ -58,7 +36,7 @@ export function ProspectScore({ score }: { score: MarkerScore | null }) {
         </span>
         <span className="text-[13px]">
           <span className="font-mono font-medium">{score.visitScore}</span>
-          <span className="text-muted-foreground"> · {band(score.visitScore)}</span>
+          <span className="text-muted-foreground"> · {scoreBand(score.visitScore)}</span>
         </span>
       </div>
 
@@ -67,7 +45,7 @@ export function ProspectScore({ score }: { score: MarkerScore | null }) {
           on screen is decoration to a screen reader otherwise. */}
       <div
         role="img"
-        aria-label={`Kelayakan kunjungan ${score.visitScore} dari 100, ${band(score.visitScore)}`}
+        aria-label={`Kelayakan kunjungan ${score.visitScore} dari 100, ${scoreBand(score.visitScore)}`}
         className="mb-2 h-1.5 w-full overflow-hidden rounded-full"
         style={{ background: 'var(--color-muted)' }}
       >

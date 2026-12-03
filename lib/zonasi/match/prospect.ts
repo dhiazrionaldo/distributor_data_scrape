@@ -24,6 +24,26 @@ export const PROSPECT_ADDRESS_FLOOR = 0.5
 export const PROSPECT_MAX_METRES = 250
 
 /**
+ * The kabupaten gate, and only it, also asks for this much name agreement.
+ *
+ * That gate has no distance by construction — its customer sits at a regency
+ * centre — so the 0.5 address floor is its only evidence, and on ERP address
+ * lines that floor is reached by tokens like "JALAN", "KH" and a city name.
+ * Measured on the 2026-11 run: of 21 candidates it queued, 15 scored exactly
+ * 0.00 on name, and one of those matched a Palopo glass distributor to a
+ * furniture shop, flipping that kecamatan from prospect to customer.
+ *
+ * Deliberately NOT applied to the kecamatan gate: there, proximity under
+ * `PROSPECT_MAX_METRES` is the corroboration, and the seven human-confirmed
+ * pairs in this database score a median of 0.20 on name — a floor there would
+ * discard most of what the matcher is for.
+ *
+ * 0.3 keeps the three candidates of that run that a person would recognise
+ * (1.00, 0.62, 0.53) and drops the other 18.
+ */
+export const PROSPECT_KAB_NAME_FLOOR = 0.3
+
+/**
  * Ambiguity is detected over a wider radius than candidates are accepted over.
  *
  * Without this, a nearer wrong answer always looks unrivalled: `TOKO KACA YULI`
@@ -157,7 +177,10 @@ export function findProspectCandidates(
       for (const c of byKab.get(String(p.kabCode)) ?? []) {
         const address = addressScore(p.address, customerAddress(c))
         if (address === null || address < PROSPECT_ADDRESS_FLOOR) continue
-        near.push(candidate(p, c, address, 'kabupaten'))
+        const cand = candidate(p, c, address, 'kabupaten')
+        // No distance here, so the name has to carry some of the claim.
+        if (cand.nameScore < PROSPECT_KAB_NAME_FLOOR) continue
+        near.push(cand)
       }
     }
 

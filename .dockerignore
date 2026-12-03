@@ -1,0 +1,16 @@
+node_modules
+.next
+.git
+.env*
+data
+.geo-build
+.superpowers
+.codex
+.agents
+.aws
+coverage
+*.tsbuildinfo
+*.log
+*.pem
+docs
+.deploy

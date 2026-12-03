@@ -391,6 +391,30 @@ Both verdicts go through `/api/match`, which accepts `confirmed` and
 the customer **unless** the customer's geocode is already `exact`. Customers that are `approximate` or
 `city_centroid` therefore improve one decision at a time, with no API call.
 
+### Placing customers without spending anything
+
+`geocode:missing --apply --from-city` fills a row's location from data already
+in the database, in order of how much the evidence is worth:
+
+| Source | Written as | Why it is allowed |
+|---|---|---|
+| A point on another row with the same canonical name, in the same kabupaten | `approximate` | Already geocoded once; copying it costs nothing. Refused when the twin is itself a `city_centroid`, or when two equally good twins sit more than `SAME_SITE_METRES` apart. |
+| The centre of the kabupaten the `Kota` value names | `city_centroid` | Honest imprecision, and the only kind the kabupaten gate needs. Written **only** when the centre falls inside that kabupaten — an island regency centres on open sea, and `relocateAll` would re-derive it into the wrong regency. |
+| Nothing fits, but the kabupaten is known | no point at all | `kab_code` alone reaches the kabupaten gate. The row draws no pin and is listed as an unplaced customer. |
+
+The `Kota` value is resolved by `lib/zonasi/ingest/kota.ts`: the regency name
+itself, then the `KOTA` tier, then the segment after a comma or dash, then a
+single word, then `KOTA_ALIASES` for towns the ERP writes instead of their
+regency (`Curup` → Rejang Lebong, `Luwuk` → Banggai). A regency outside the
+province the ingest already established is always rejected, which is why
+`JURUMUDI - TANGERANG` on a DKI Jakarta row resolves to nothing rather than to
+Kab. Tangerang in Banten. A value that names only a province — `JAKARTA`,
+`LAMPUNG` — resolves to nothing by design.
+
+Measured on the 2026-11 export (610 rows with no point): 38 points copied from
+twins, 436 kabupaten centres, 25 kabupaten with no point, 111 province-only.
+499 of 610 reached the kabupaten gate for $0.00.
+
 **Take care with `tanpa-titik` rows.** These are the kabupaten-gate
 candidates, and they are the weakest evidence in the queue: there is no
 distance in the report, and the 0.5 address floor is the only thing supporting them.
@@ -422,8 +446,9 @@ away with a name score of 0.94.
 nor a kabupaten is skipped and counted in every run (`dilewati`). On the real
 database 5 of 729 customers were in that state, all null on both.
 
-**Guessed kecamatan.** 82 customers carry a kecamatan guessed by
-`geocode:missing --from-city`, marked `geocode_status = 'city_centroid'`. They
+**Guessed kecamatan.** Customers placed by `geocode:missing --from-city` carry
+a kecamatan that is a placement artifact, marked
+`geocode_status = 'city_centroid'`. They
 are reached by a kabupaten gate instead, and their distance is reported as
 unknown (`tanpa-titik`, blank in the CSV) rather than as a misleading figure.
 
@@ -432,8 +457,20 @@ refuses to write and names `--ignore-tripwire`. It guards against a scoring
 change that suddenly matches everything. The CSV has already been written by
 then; read it before overriding.
 
-**Measured on this database, not guarantees:** of 2114 unmatched prospects,
-18 were queued and 66 groups were ambiguous.
+**The kabupaten gate also needs name evidence.** `PROSPECT_KAB_NAME_FLOOR`
+(0.3) applies to that gate only. It exists because the gate has no distance by
+construction, so without it the 0.5 address floor is the whole claim, and on
+ERP address lines that floor is reached by tokens like "JALAN", "KH" and a city
+name. The first run after 520 customers were placed at regency centres queued
+21 candidates of which 15 scored exactly 0.00 on name; one matched a Palopo
+glass distributor to a furniture shop and turned that kecamatan from prospect
+to customer on the map. The floor is deliberately not applied to the kecamatan
+gate, where proximity under 250 m corroborates and the confirmed pairs score a
+median of 0.20 on name.
+
+**Measured on this database, not guarantees:** of 2103 unmatched prospects, 21
+were queued and 27 groups were ambiguous. Before the name floor the same data
+produced 21 queued and 509 ambiguous, and the queue was mostly coincidence.
 
 **Trying it on a copy.** The database runs in WAL mode. Copy `zonasi.db`,
 `zonasi.db-wal` and `zonasi.db-shm` together; the main file alone is only as

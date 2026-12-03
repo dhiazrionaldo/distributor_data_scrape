@@ -1,6 +1,13 @@
 import ExcelJS from 'exceljs'
-import { resolveProvince } from '@/lib/zonasi/provinces'
+import { allAreas } from '@/lib/zonasi/geo/areas'
+import { buildKabIndex, provinceOf } from './kota'
 import type { ProvinceCode } from '@/lib/zonasi/types'
+
+/**
+ * Built once from the shipped boundaries, so an ERP row naming a town rather
+ * than a province still resolves. No network, no database.
+ */
+const KAB_INDEX = buildKabIndex(allAreas())
 
 export interface RawCustomer {
   code: string
@@ -87,7 +94,7 @@ export async function readCustomers(filePath: string): Promise<RawCustomer[]> {
     if (!code || !name || !city || !region) continue
     if (byCode.has(code)) continue
 
-    const provinceCode = resolveProvince(region) ?? resolveProvince(city)
+    const provinceCode = provinceOf(KAB_INDEX, region, city)
     if (!provinceCode) {
       throw new Error(
         `row ${r}: cannot resolve province from region "${region}" or city "${city}"`,

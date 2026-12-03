@@ -187,6 +187,42 @@ describe('findProspectCandidates', () => {
     expect(r.queued[0].gate).toBe('kabupaten')
   })
 
+  /**
+   * Measured on the 2026-11 run: of 21 candidates the kabupaten gate queued,
+   * 15 scored exactly 0.00 on name. One of them put a glass distributor in
+   * Palopo onto a furniture shop and turned that kecamatan from prospect to
+   * customer on the map. With no distance to corroborate it, an address score
+   * built from tokens like "JALAN" and "KH" is not evidence on its own.
+   */
+  it('requires some name evidence when the kabupaten gate has no distance', () => {
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-n', name: 'Mandiri Glass Kontruksi', address: 'JL. RAMBUTAN PALOPO' })],
+      [customer({
+        code: 'MT250007', name: 'Aldi Perkasa Meubel', addr1: 'JL. RAMBUTAN PALOPO',
+        geocodeStatus: 'city_centroid',
+      })],
+      idf(), none, [],
+    )
+    expect(r.queued).toHaveLength(0)
+    expect(r.ambiguous).toHaveLength(0)
+  })
+
+  // The kecamatan gate keeps its own rule: there, distance under 250 m is the
+  // corroboration, and the seven human-confirmed pairs in this database score
+  // a median of 0.20 on name — a name floor would throw most of them away.
+  it('still accepts a weak name on the kecamatan gate, where distance corroborates', () => {
+    const r = findProspectCandidates(
+      [place({ placeId: 'p-w', name: 'Mandiri Glass Kontruksi', address: 'JL. RAMBUTAN PALOPO' })],
+      [customer({
+        code: 'MT250008', name: 'Aldi Perkasa Meubel', addr1: 'JL. RAMBUTAN PALOPO',
+        lat: -6.2 + 10 * M,
+      })],
+      idf(), none, [],
+    )
+    expect(r.queued).toHaveLength(1)
+    expect(r.queued[0].gate).toBe('kecamatan')
+  })
+
   it('skips a customer no gate can reach', () => {
     const r = findProspectCandidates(
       [place({ placeId: 'p-x', name: 'Toko Kaca X', address: 'JL. SATU' })],

@@ -23,6 +23,25 @@ export const MAX_TOKENS = 8000
 
 export type BusinessType = 'distributor' | 'processor' | 'retail' | 'not_glass'
 
+/** What a business type is called on screen. Here rather than in a component
+ *  because the prospect card and the area list must not name the same
+ *  judgement differently. */
+export const BUSINESS_TYPE_LABEL: Record<BusinessType, string> = {
+  distributor: 'Distributor kaca',
+  processor: 'Prosesor kaca',
+  retail: 'Toko kaca',
+  not_glass: 'Kemungkinan bukan usaha kaca',
+}
+
+/** Word and number together, never colour alone: the band has to survive a
+ *  greyscale print and a colour-blind reader. Shared with the list, which
+ *  shows the number and leaves this to the accessible name. */
+export function scoreBand(score: number): string {
+  if (score >= 70) return 'Prioritas tinggi'
+  if (score >= 40) return 'Prioritas sedang'
+  return 'Prioritas rendah'
+}
+
 /** Exactly the fields the model is shown. The hash is taken over these, so a
  *  change to a field it never sees does not force a re-score. */
 export interface ScoreInput {

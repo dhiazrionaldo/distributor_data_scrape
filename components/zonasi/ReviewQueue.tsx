@@ -101,7 +101,7 @@ export function ReviewQueue({
             {m.matchMetres !== null && (
               <div className="mb-3 text-[12px]">
                 <span className="font-medium">{Math.round(m.matchMetres)} m</span>
-                <span className="text-muted-foreground"> dari lokasi customer</span>
+                <span className="text-muted-foreground"> dari lokasi distributor</span>
               </div>
             )}
             {!canManage ? (
@@ -114,7 +114,7 @@ export function ReviewQueue({
             ) : rejecting === m.placeId ? (
               <div className="flex flex-col gap-2">
                 <label className="text-[11px] font-medium" htmlFor={`alasan-${m.placeId}`}>
-                  Alasan bukan Customer
+                  Alasan bukan Distributor MG (maks. {REASON_MAX} karakter)
                 </label>
                 <textarea
                   id={`alasan-${m.placeId}`}
@@ -153,7 +153,7 @@ export function ReviewQueue({
                   onClick={() => void decide(m, 'confirmed')}
                   className="h-8 flex-1 rounded-md bg-primary text-sm font-medium text-primary-foreground disabled:opacity-50"
                 >
-                  Customer
+                  Distributor
                 </button>
                 <button
                   type="button"

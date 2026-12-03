@@ -161,7 +161,7 @@ export function ZoneSummaryCard({
             {nf.format(summary.totals.customers)}
           </span> */}
           <span className="text-muted-foreground">
-            {' '}Customer · {summary.totals.coverage}% cakupan
+            {' '}Distributor · {summary.totals.coverage}% cakupan
           </span>
         </span>
       </div>
@@ -237,7 +237,7 @@ function ZoneChip({
       onClick={() => onPick(row)}
       aria-label={
         `${row.name}: ${nf.format(row.prospects)} prospek belum difollow up, ` +
-        `${nf.format(row.customers)} Customer`
+        `${nf.format(row.customers)} Distributor`
       }
       className={
         'flex w-[132px] shrink-0 flex-col justify-center gap-1.5 border-r ' +
@@ -261,7 +261,7 @@ function ZoneChip({
           className="font-mono text-[10px] font-semibold leading-none"
           style={{ color: 'var(--color-marker-customer)' }}
         >
-          Customer : {nf.format(row.customers)}
+          Distributor : {nf.format(row.customers)}
         </span>
         {/* <span>
           /
